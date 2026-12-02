@@ -1202,10 +1202,46 @@ export default function App() {
           
           <div className="bg-slate-900 border-b border-slate-800 text-white sticky top-[65px] z-20 shadow-md">
             <div className="max-w-7xl mx-auto px-3 sm:px-5 lg:px-8 py-2">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-2 shrink-0">
                   <button onClick={() => changeAppRole('selector')} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white transition cursor-pointer border border-slate-700/80 shrink-0" title="모드 선택 화면으로 돌아가기"><span>🏠</span><span>모드 선택</span></button>
                   <button onClick={() => { changeAppRole('classroom'); setViewMode('board'); }} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600/90 hover:bg-emerald-500 text-white transition cursor-pointer shadow-xs shrink-0" title="교실 배포용 전자칠판 전체 모드로 즉시 전환"><Monitor className="w-3.5 h-3.5" /><span>교실 모드</span></button>
+                </div>
+
+                {/* 상단 바 중앙: 전국연합학력평가(모의고사) 빠른 이동 및 칠판 실행 */}
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setViewMode('developer');
+                      handleChangeAdminTab('mock');
+                      const firstMock = mockSchedulesList[0];
+                      if (firstMock) {
+                        handleSelectAdminDayTab(firstMock.id || firstMock.date);
+                      }
+                    }}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer border shrink-0 whitespace-nowrap ${
+                      adminTab === 'mock' && viewMode !== 'board'
+                        ? 'bg-purple-600 text-white border-purple-400 shadow-xs'
+                        : 'bg-purple-950/70 hover:bg-purple-900/80 text-purple-200 hover:text-white border-purple-500/40'
+                    }`}
+                    title="전국연합학력평가(모의고사 타종) 시간표 관리로 이동"
+                  >
+                    <Award className="w-3.5 h-3.5 text-purple-300" />
+                    <span>전국연합학력평가 (모의고사 타종)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleSelectExamMode('mock');
+                      setViewMode('board');
+                    }}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-purple-600 hover:bg-purple-500 text-white transition cursor-pointer shadow-xs border border-purple-400/40 shrink-0 whitespace-nowrap"
+                    title="모의고사 타종 모드로 교실 전자칠판 바로 실행"
+                  >
+                    <Award className="w-3.5 h-3.5" />
+                    <span>모의고사 칠판 열기</span>
+                  </button>
                 </div>
 
                 <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">

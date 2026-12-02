@@ -203,9 +203,9 @@ export const TimetableGrid: React.FC<TimetableGridProps> = ({
           )}
         </div>
 
-        {/* Sub-toolbar: Quick Date / Mode Selector & Action Shortcuts */}
-        <div className="p-4 bg-slate-50/90 border-t border-slate-200/80 flex flex-col gap-3">
-          {/* 1행: 정기고사 전체 및 일자별 탭 일렬 배치 */}
+        {/* Sub-toolbar: Quick Date Selector & Regular Exam Actions (Single Row) */}
+        <div className="p-4 bg-slate-50/90 border-t border-slate-200/80 flex flex-wrap xl:flex-nowrap items-center justify-between gap-2.5">
+          {/* 좌측: 정기고사 일자별 탭 + 날짜 추가 버튼 일렬 배치 */}
           <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto pb-0.5">
             <span className="text-xs font-black text-slate-600 mr-1 flex items-center gap-1 shrink-0 whitespace-nowrap">
               <Calendar className="w-3.5 h-3.5 text-indigo-600" />
@@ -253,72 +253,41 @@ export const TimetableGrid: React.FC<TimetableGridProps> = ({
                 })}
               </>
             )}
-          </div>
 
-          {/* 2행: 모의고사 탭(좌) + 실행 액션 버튼(우) */}
-          <div className="flex items-center gap-2 flex-wrap pt-2.5 border-t border-slate-200/70">
-            {mockSchedules.map((mDay, idx) => {
-              const isSel = adminTab === 'mock';
-              return (
-                <button
-                  key={mDay.id || 'day-mock-g12'}
-                  type="button"
-                  onClick={() => {
-                    onChangeAdminTab?.('mock');
-                    onSelectDayTab?.(mDay.id || mDay.date);
-                  }}
-                  className={`${idx === mockSchedules.length - 1 ? 'mr-auto ' : ''}px-3 py-1.5 rounded-xl text-xs font-black transition cursor-pointer border flex items-center gap-1 shrink-0 whitespace-nowrap ${
-                    isSel
-                      ? 'bg-purple-600 text-white border-purple-600 shadow-xs'
-                      : 'bg-purple-50 hover:bg-purple-100 text-purple-900 border-purple-200'
-                  }`}
-                >
-                  <Award className={`w-3.5 h-3.5 ${isSel ? 'text-purple-200' : 'text-purple-600'}`} />
-                  <span>전국연합학력평가 (모의고사 타종)</span>
-                </button>
-              );
-            })}
-            {onAddDay && (
+            {onAddDay && (adminTab === 'regular' || adminTab === 'both') && (
               <button
                 type="button"
                 onClick={onAddDay}
-                className="flex items-center gap-1 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-black shadow-xs transition cursor-pointer"
+                className="flex items-center gap-1 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-black shadow-xs transition cursor-pointer shrink-0 whitespace-nowrap ml-0.5"
               >
                 <Plus className="w-3.5 h-3.5 stroke-[3]" />
                 <span>정기고사 날짜 추가</span>
               </button>
             )}
+          </div>
+
+          {/* 우측: AI 분석 & 정기고사 칠판 열기 */}
+          <div className="flex items-center gap-2 shrink-0 ml-auto">
             {onOpenUpload && (
               <button
                 type="button"
                 onClick={onOpenUpload}
-                className="flex items-center gap-1 px-3 py-1.5 bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-black transition cursor-pointer"
+                className="flex items-center gap-1 px-3 py-1.5 bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-black transition cursor-pointer shrink-0 whitespace-nowrap"
               >
                 <Upload className="w-3.5 h-3.5" />
                 <span>AI 시간표 파일 분석</span>
               </button>
             )}
             {onLaunchClassroom && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => onLaunchClassroom('regular')}
-                  className="flex items-center gap-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-black shadow-xs transition cursor-pointer"
-                  title="정기고사 모드로 교실 전자칠판 바로 실행"
-                >
-                  <Monitor className="w-3.5 h-3.5" />
-                  <span>정기고사 칠판 열기</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onLaunchClassroom('mock')}
-                  className="flex items-center gap-1 px-3 py-1.5 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-xs font-black shadow-xs transition cursor-pointer"
-                  title="모의고사 타종 모드로 교실 전자칠판 바로 실행"
-                >
-                  <Award className="w-3.5 h-3.5" />
-                  <span>모의고사 칠판 열기</span>
-                </button>
-              </>
+              <button
+                type="button"
+                onClick={() => onLaunchClassroom('regular')}
+                className="flex items-center gap-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-black shadow-xs transition cursor-pointer shrink-0 whitespace-nowrap"
+                title="정기고사 모드로 교실 전자칠판 바로 실행"
+              >
+                <Monitor className="w-3.5 h-3.5" />
+                <span>정기고사 칠판 열기</span>
+              </button>
             )}
           </div>
         </div>
