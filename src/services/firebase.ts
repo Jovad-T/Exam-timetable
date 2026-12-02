@@ -105,24 +105,30 @@ export interface FirestoreErrorInfo {
   };
 }
 
-// Quota management helpers (prevent write backoff loops when free daily quota limit is reached)
-const QUOTA_SUPPRESSION_MS = 24 * 60 * 60 * 1000; // 24 hours (daily quota cycle)
-let quotaExceededMemoryFlag = true;
+// Quota management helpers (activate local fallback only when an actual quota error occurs)
+const QUOTA_STORAGE_KEY = 'firestore_quota_exceeded_v2';
+const LEGACY_QUOTA_STORAGE_KEY = 'firestore_quota_exceeded';
+const QUOTA_SUPPRESSION_MS = 60 * 60 * 1000; // 1 hour cooldown on actual quota error
+let quotaExceededMemoryFlag = false;
 
 if (typeof window !== 'undefined') {
   try {
-    const quotaTimestamp = localStorage.getItem('firestore_quota_exceeded');
-    if (!quotaTimestamp) {
-      localStorage.setItem('firestore_quota_exceeded', String(Date.now()));
-    } else {
+    // Clear legacy permanently-stuck flag from previous versions
+    localStorage.removeItem(LEGACY_QUOTA_STORAGE_KEY);
+
+    const quotaTimestamp = localStorage.getItem(QUOTA_STORAGE_KEY);
+    if (quotaTimestamp) {
       const elapsed = Date.now() - parseInt(quotaTimestamp, 10);
-      if (isNaN(elapsed) || elapsed >= QUOTA_SUPPRESSION_MS) {
-        localStorage.setItem('firestore_quota_exceeded', String(Date.now()));
+      if (!isNaN(elapsed) && elapsed < QUOTA_SUPPRESSION_MS) {
+        quotaExceededMemoryFlag = true;
+        try {
+          disableNetwork(db).catch(() => {});
+        } catch {}
+      } else {
+        localStorage.removeItem(QUOTA_STORAGE_KEY);
+        quotaExceededMemoryFlag = false;
       }
     }
-    try {
-      disableNetwork(db).catch(() => {});
-    } catch {}
   } catch {}
 }
 
@@ -215,31 +221,46 @@ export async function withFirestoreRetry<T>(
 }
 
 export function isFirestoreQuotaExceeded(): boolean {
-  if (quotaExceededMemoryFlag) return true;
   if (typeof window !== 'undefined') {
     try {
-      const quotaTimestamp = localStorage.getItem('firestore_quota_exceeded');
+      const quotaTimestamp = localStorage.getItem(QUOTA_STORAGE_KEY);
       if (quotaTimestamp) {
         const elapsed = Date.now() - parseInt(quotaTimestamp, 10);
         if (!isNaN(elapsed) && elapsed < QUOTA_SUPPRESSION_MS) {
           quotaExceededMemoryFlag = true;
           return true;
         }
+        localStorage.removeItem(QUOTA_STORAGE_KEY);
+        quotaExceededMemoryFlag = false;
+        return false;
       }
     } catch {}
   }
-  return false;
+  return quotaExceededMemoryFlag;
 }
 
 export function markFirestoreQuotaExceeded(): void {
   quotaExceededMemoryFlag = true;
   if (typeof window !== 'undefined') {
     try {
-      localStorage.setItem('firestore_quota_exceeded', String(Date.now()));
+      localStorage.setItem(QUOTA_STORAGE_KEY, String(Date.now()));
     } catch {}
   }
   try {
     disableNetwork(db).catch(() => {});
+  } catch {}
+}
+
+export function resetFirestoreQuotaFlag(): void {
+  quotaExceededMemoryFlag = false;
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.removeItem(QUOTA_STORAGE_KEY);
+      localStorage.removeItem(LEGACY_QUOTA_STORAGE_KEY);
+    } catch {}
+  }
+  try {
+    enableNetwork(db).catch(() => {});
   } catch {}
 }
 
