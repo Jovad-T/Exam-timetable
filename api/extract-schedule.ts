@@ -51,11 +51,11 @@ function buildModelFallbackList(modelChoice?: string): string[] {
   let list: string[];
 
   if (req.includes('pro')) {
-    list = ['gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-3.1-pro-preview', 'gemini-3-flash-preview'];
+    list = ['gemini-3.1-pro-preview', 'gemini-3.5-flash-lite', 'gemini-3-flash-preview', 'gemini-3.8-flash'];
   } else if (req.includes('lite')) {
-    list = ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-3.1-flash-lite-preview', 'gemini-3-flash-preview'];
+    list = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.1-flash-lite-preview', 'gemini-3-flash-preview'];
   } else {
-    list = ['gemini-2.5-flash', 'gemini-3-flash-preview', 'gemini-2.5-flash-lite', 'gemini-3.8-flash'];
+    list = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.1-flash-lite-preview', 'gemini-3-flash-preview', 'gemini-3.8-flash', 'gemini-3.1-pro-preview'];
   }
 
   return Array.from(new Set(list));
