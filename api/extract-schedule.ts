@@ -2,6 +2,7 @@ import { GoogleGenAI, Type } from '@google/genai';
 
 const FIXED_NOTICE = '최선을 다하기! 부정행위 금지! 책상 서랍 비우기! 수정테이프 불가!';
 const DEFAULT_BOTTOM_NOTICE = '※ 시험 시작 10분 전까지 입실을 완료하여 주시기 바랍니다 ※';
+const MODEL_TIMEOUT_MS = 45_000;
 
 function cleanNoticeText(notice?: string): string {
   if (!notice) return FIXED_NOTICE;
@@ -18,7 +19,6 @@ function cleanNoticeText(notice?: string): string {
   return notice;
 }
 
-// Helper to decrypt client-sent encrypted API key if present
 function resolveApiKey(rawKey?: string): string {
   if (!rawKey) return '';
   const key = rawKey.trim();
@@ -46,9 +46,129 @@ function resolveApiKey(rawKey?: string): string {
   return key;
 }
 
+function buildModelFallbackList(modelChoice?: string): string[] {
+  const req = (modelChoice || '').toLowerCase();
+  let list: string[];
+
+  if (req.includes('pro')) {
+    list = ['gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-3.1-pro-preview', 'gemini-3-flash-preview'];
+  } else if (req.includes('lite')) {
+    list = ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-3.1-flash-lite-preview', 'gemini-3-flash-preview'];
+  } else {
+    list = ['gemini-2.5-flash', 'gemini-3-flash-preview', 'gemini-2.5-flash-lite', 'gemini-3.8-flash'];
+  }
+
+  return Array.from(new Set(list));
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`[Timeout] ${label} 응답이 ${Math.round(ms / 1000)}초를 초과했습니다.`));
+    }, ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      }
+    );
+  });
+}
+
+function normalizeClock(raw?: string): string {
+  if (!raw) return '';
+  const cleaned = String(raw).replace(/\s+/g, '');
+  const colonMatch = cleaned.match(/^(\d{1,2}):(\d{2})$/);
+  if (colonMatch) {
+    return `${colonMatch[1].padStart(2, '0')}:${colonMatch[2]}`;
+  }
+  const digits = cleaned.replace(/[^0-9]/g, '');
+  if (digits.length === 4) {
+    return `${digits.slice(0, 2)}:${digits.slice(2, 4)}`;
+  }
+  if (digits.length === 3) {
+    return `0${digits.slice(0, 1)}:${digits.slice(1, 3)}`;
+  }
+  return raw.trim();
+}
+
+function normalizeTimeRange(raw?: string): string {
+  if (!raw) return '';
+  const stripped = String(raw).replace(/\(.*?\)/g, '').trim();
+  const parts = stripped.split(/\s*[~\-–—]\s*/).filter(Boolean);
+  if (parts.length >= 2) {
+    const start = normalizeClock(parts[0]);
+    const end = normalizeClock(parts[1]);
+    if (start && end) return `${start} ~ ${end}`;
+  }
+  return normalizeClock(stripped) || raw.trim();
+}
+
+function calcDurationMinutes(timeRange: string, fallback?: number): number {
+  const match = timeRange.match(/(\d{2}):(\d{2})\s*~\s*(\d{2}):(\d{2})/);
+  if (match) {
+    const startMin = parseInt(match[1], 10) * 60 + parseInt(match[2], 10);
+    const endMin = parseInt(match[3], 10) * 60 + parseInt(match[4], 10);
+    if (endMin > startMin) return endMin - startMin;
+  }
+  const num = Number(fallback);
+  return Number.isFinite(num) && num > 0 ? Math.round(num) : 50;
+}
+
+function normalizeScheduleItems(schedule: any[]): any[] {
+  if (!Array.isArray(schedule)) return [];
+  return schedule.map((periodBlock: any) => {
+    const subjects = Array.isArray(periodBlock?.subjects) ? periodBlock.subjects : [];
+    return {
+      period: periodBlock?.period || '',
+      subjects: subjects.map((subj: any) => {
+        const normalizedTime = normalizeTimeRange(subj?.time);
+        const normalizedEntry = normalizeClock(subj?.entryTime);
+        return {
+          ...subj,
+          name: String(subj?.name || '').trim(),
+          subjectCode: String(subj?.subjectCode || '').trim(),
+          entryTime: normalizedEntry || String(subj?.entryTime || '').trim(),
+          time: normalizedTime || String(subj?.time || '').trim(),
+          duration: calcDurationMinutes(normalizedTime, subj?.duration),
+          targetClass: String(subj?.targetClass || '').trim(),
+        };
+      }),
+    };
+  });
+}
+
+function parseJsonSafely(rawText: string): any[] {
+  const cleaned = rawText.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```$/i, '').trim();
+  let parsed: any;
+  try {
+    parsed = JSON.parse(cleaned);
+  } catch {
+    const start = cleaned.indexOf('[');
+    const end = cleaned.lastIndexOf(']');
+    if (start !== -1 && end > start) {
+      parsed = JSON.parse(cleaned.slice(start, end + 1));
+    } else {
+      throw new Error('AI 응답에서 유효한 JSON 배열을 추출할 수 없습니다.');
+    }
+  }
+
+  if (Array.isArray(parsed)) return parsed;
+  if (parsed && typeof parsed === 'object') {
+    if (Array.isArray(parsed.data)) return parsed.data;
+    if (Array.isArray(parsed.days)) return parsed.days;
+    if (Array.isArray(parsed.schedule)) return parsed.schedule;
+    return [parsed];
+  }
+  return [];
+}
+
 // Vercel Serverless Function Handler for POST /api/extract-schedule
 export default async function handler(req: any, res: any) {
-  // Set CORS and JSON Content-Type headers
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
@@ -65,7 +185,6 @@ export default async function handler(req: any, res: any) {
   try {
     const { imageBase64, mimeType, extractedText, modelChoice, thinkingLevel, customApiKey } = req.body || {};
 
-    // 1. Resolve API Key: custom key from client OR server environment variable
     const clientKey = resolveApiKey(customApiKey);
     const apiKey = clientKey || process.env.GEMINI_API_KEY;
 
@@ -80,64 +199,44 @@ export default async function handler(req: any, res: any) {
       return res.status(400).json({ success: false, error: '이미지 또는 PDF 텍스트 데이터가 필요합니다.' });
     }
 
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build-schedule-extractor',
-        },
-      },
-    });
-
-    // 2. Map model to valid public Gemini models for reliability on Vercel
-    const reqModel = (modelChoice || '').toLowerCase();
-    let geminiModel = 'gemini-3-flash-preview';
-    if (reqModel.includes('pro')) {
-      geminiModel = 'gemini-3.1-pro-preview';
-    } else if (reqModel.includes('lite')) {
-      geminiModel = 'gemini-3.1-flash-lite-preview';
-    } else {
-      geminiModel = 'gemini-3-flash-preview';
-    }
+    const ai = new GoogleGenAI({ apiKey });
+    const modelsToTry = buildModelFallbackList(modelChoice);
 
     const systemInstruction = `
 당신은 고등학교 시험 시간표 PDF 및 이미지를 분석하여 프론트엔드 애플리케이션에서 사용할 수 있는 구조화된 JSON 데이터로 변환하는 최고 전문가입니다.
 
-[사고 과정 (Chain of Thought - CoT) 및 정밀 분석 지침]
-1. 문서 구조 및 다중 날짜(Multi-Day) 분석 단계:
-   - PDF 텍스트 또는 이미지에 여러 날짜(예: 10/12, 10/13, 10/14 등 복수의 날짜/요일)가 포함되어 있는 경우, 절대로 하나의 날짜로 병합하거나 누락하지 말고, 각 날짜별로 개별 DayExamSchedule 객체를 분리하여 배열(Array)에 모두 포함하십시오.
-   - 날짜(date), 교시(period), 입실시간(entryTime), 시험시간(time), 과목명(name), 과목코드(subjectCode), 시험시간(분)(duration), 대상반(targetClass)의 컬럼 및 행 구조를 철저히 파악하십시오.
-2. '입실 시간' / '입실' 열 자동 감지 및 entryTime 매핑 단계:
-   - PDF 내 테이블에서 '입실 시간', '입실', '입실완료' 등의 키워드가 포함된 열(Column)을 자동으로 감지하여, 추출된 JSON의 각 SubjectItem 객체에 'entryTime' 필드로 정확히 매핑하십시오.
-   - 만약 명시적인 입실 시간이 별도로 없다면, 시험 시작 시간 10분 전 시각(예: 09:30 시작이면 09:20)을 산출하여 'entryTime'에 기재하십시오.
-3. 과목코드(subjectCode) 분리 추출 단계:
-   - 과목명에 괄호로 과목코드(예: '경제수학(04)', '물질과 에너지(11)')가 포함되어 있는 경우, 괄호 안의 번호를 추출하여 'subjectCode' 필드에 별도로 기재하고, 'name'에는 괄호와 코드를 제외한 순수 과목명만 남기십시오.
-4. '자습', '조례', '종례' 등 비시험 시간대 누락 방지 단계:
-   - '1교시 자습', '자습', '조례' 등 시험이 아닌 자습 시간이나 특별 활동 시간대도 누락하지 말고, 해당 교시의 과목 목록(subjects)에 포함하십시오.
-5. 모든 교시(1교시, 2교시, 3교시 등) 누락 없는 추출 단계:
-   - 1교시, 2교시뿐만 아니라 3교시 및 그 이후의 모든 교시 데이터까지 누락 없이 철저히 분석하여 schedule 배열에 포함하십시오.
-6. 유의사항(notice) 주의:
-   - 문서 하단 또는 상단에 나열된 장문의 학교 시험 수칙이나 번호 매겨진 일반 규정(예: "1. 다양한 과목 선택으로...", "2. 고사실 배정 확인...", 결시 서류 등)은 notice 필드에 절대 넣지 마십시오.
-   - notice는 "최선을 다하기! 부정행위 금지! 책상 서랍 비우기! 수정테이프 불가!"와 같이 전자칠판 상단에 들어갈 짧은 한 줄 격려/주의 문구만 넣거나 기본값을 유지하십시오.
-7. 최종 출력:
-   - 지정된 JSON 스키마에 부합하는 유효한 JSON 배열만 출력하십시오.
+[정밀 분석 지침]
+1. 다중 날짜 분리 및 누락 날짜 추론:
+  - 여러 날짜가 포함된 경우 각 날짜별로 개별 DayExamSchedule 객체로 분리하십시오.
+  - 표에서 특정 날짜 칸이 비어 있더라도 앞뒤 날짜 흐름(예: 12/9와 12/11 사이)을 보고 누락된 날짜(예: "12/10")를 추론해 채우십시오.
+  - 문서 상단의 실제 제목(예: "2026학년도 2학기 2차 고사 시간표")을 각 날짜의 fullTitle에 반영하십시오.
+2. 학년별 병렬 표 및 복수 과목 분리:
+  - 한 표에 1학년과 2학년이 나란히 배치되어 있으면 모든 학년의 과목을 추출하고, targetClass 앞에 반드시 학년을 표기하십시오(예: "1학년 전체", "2학년 1~3반", "2학년 4~8반").
+  - 같은 교시에 시험 시간이나 대상 반이 다른 여러 과목·자습이 있으면 각각 개별 객체로 분리하십시오.
+3. 시간 오타 보정 및 entryTime 매핑:
+  - "1040:~11:20", "11:50~1210:", "08:20~0930:" 같은 콜론 오타나 "9:50" 같은 표기를 모두 "HH:MM ~ HH:MM", "HH:MM" 표준 형식으로 보정하십시오.
+  - 복장검사/자습입실/예비령 시각을 entryTime으로 추출하고, 없으면 시험 시작 10분 전을 계산하십시오.
+4. 과목코드 분리:
+  - '경제수학(04)'처럼 괄호 안 번호는 subjectCode로 분리하고, name에는 순수 과목명만 남기십시오.
+5. 비시험 시간대 및 모든 교시 포함:
+  - 금속탐지기 검사, 자습, 조례, 3교시 이후 일정까지 누락 없이 포함하십시오.
+6. 유의사항(notice):
+  - 장문 수칙은 넣지 말고 짧은 한 줄 격려/주의 문구만 유지하십시오.
 `;
 
     const isPdf = (mimeType && mimeType.includes('pdf')) || (imageBase64 && imageBase64.includes('application/pdf'));
     const promptText = extractedText
-      ? `다음은 PDF 문서에서 추출한 텍스트 데이터입니다:\n\n${extractedText}\n\n이 텍스트를 위 사고 과정(CoT) 지침에 따라 철저히 분석하여, PDF 내 '입실'/'입실 시간' 열을 자동 감지해 각 과목의 'entryTime'에 매핑하고, 3교시를 포함한 모든 교시를 누락 없이 지정된 JSON 구조로 변환해 주세요.`
+      ? `다음은 PDF 문서에서 추출한 텍스트 데이터입니다:\n\n${extractedText}\n\n위 지침에 따라 모든 날짜(누락 날짜 추론 포함), 모든 학년(targetClass에 학년 표기), 시간 오타 보정을 적용해 정확한 JSON 배열로 변환해 주세요.`
       : isPdf
-      ? `이 고등학교 시험 시간표 PDF 문서를 시각적 표 구조와 함께 정밀 분석하여, 각 시험 일자별로 분리하고, 입실시간(entryTime), 과목코드, 자습/조례 및 3교시를 포함한 모든 교시 데이터를 누락 없이 date, notice, schedule(period, subjects) 구조의 JSON 배열로 추출해 주세요.`
-      : `이 고등학교 시험 시간표 이미지를 분석하여 각 시험 일자별로 분리하고, 입실시간(entryTime), 과목코드, 자습/조례 및 3교시를 포함한 모든 교시 데이터를 누락 없이 date, notice, schedule(period, subjects) 구조의 JSON 배열로 추출해 주세요.`;
+      ? `이 고등학교 시험 시간표 PDF 문서를 시각적 표 구조와 함께 정밀 분석하여, 모든 날짜와 학년별 교시·과목·시간을 누락 없이 JSON 배열로 추출해 주세요.`
+      : `이 고등학교 시험 시간표 이미지를 정밀 분석하여, 모든 날짜와 학년별 교시·과목·시간을 누락 없이 JSON 배열로 추출해 주세요.`;
 
     const parts: any[] = [];
     if (extractedText) {
       parts.push({ text: promptText });
     }
     if (imageBase64) {
-      const base64Data = imageBase64
-        .replace(/^data:image\/\w+;base64,/, '')
-        .replace(/^data:application\/pdf;base64,/, '');
+      const base64Data = imageBase64.replace(/^data:[^;]+;base64,/, '');
       const effectiveMimeType = isPdf ? 'application/pdf' : (mimeType || 'image/jpeg');
       parts.push({ inlineData: { mimeType: effectiveMimeType, data: base64Data } });
       if (!extractedText) {
@@ -145,70 +244,98 @@ export default async function handler(req: any, res: any) {
       }
     }
 
-    const response = await ai.models.generateContent({
-      model: geminiModel,
-      contents: { parts },
-      config: {
-        systemInstruction,
-        responseMimeType: 'application/json',
-        temperature: thinkingLevel === 'deep' ? 0.0 : 0.2,
-        responseSchema: {
-          type: Type.ARRAY,
-          description: '날짜별 시험 시간표 배열',
-          items: {
-            type: Type.OBJECT,
-            properties: {
-              date: { type: Type.STRING, description: '시험 날짜 (예: "10/13(목)")' },
-              notice: { type: Type.STRING, description: '유의사항' },
-              schedule: {
+    const errors: string[] = [];
+
+    for (const modelName of modelsToTry) {
+      try {
+        const response = await withTimeout(
+          ai.models.generateContent({
+            model: modelName,
+            contents: { parts },
+            config: {
+              systemInstruction,
+              responseMimeType: 'application/json',
+              temperature: thinkingLevel === 'deep' ? 0.0 : 0.1,
+              responseSchema: {
                 type: Type.ARRAY,
-                description: '교시별 시험 목록',
+                description: '날짜별 시험 시간표 배열',
                 items: {
                   type: Type.OBJECT,
                   properties: {
-                    period: { type: Type.STRING, description: '교시명 (예: "1교시")' },
-                    subjects: {
+                    date: { type: Type.STRING, description: '시험 날짜 (예: "12/7")' },
+                    fullTitle: { type: Type.STRING, description: '문서 제목 및 날짜' },
+                    notice: { type: Type.STRING, description: '유의사항' },
+                    schedule: {
                       type: Type.ARRAY,
-                      description: '해당 교시 과목 목록',
+                      description: '교시별 시험 목록',
                       items: {
                         type: Type.OBJECT,
                         properties: {
-                          name: { type: Type.STRING, description: '과목명' },
-                          subjectCode: { type: Type.STRING, description: '과목코드' },
-                          entryTime: { type: Type.STRING, description: '입실 시간' },
-                          time: { type: Type.STRING, description: '시험 시간' },
-                          duration: { type: Type.INTEGER, description: '시험 시간(분)' },
-                          targetClass: { type: Type.STRING, description: '대상 반 또는 학년' },
+                          period: { type: Type.STRING, description: '교시명 (예: "1교시")' },
+                          subjects: {
+                            type: Type.ARRAY,
+                            description: '해당 교시 과목 목록',
+                            items: {
+                              type: Type.OBJECT,
+                              properties: {
+                                name: { type: Type.STRING, description: '과목명' },
+                                subjectCode: { type: Type.STRING, description: '과목코드' },
+                                entryTime: { type: Type.STRING, description: '입실 시간' },
+                                time: { type: Type.STRING, description: '시험 시간' },
+                                duration: { type: Type.INTEGER, description: '시험 시간(분)' },
+                                targetClass: { type: Type.STRING, description: '학년 및 대상 반' },
+                              },
+                              required: ['name', 'subjectCode', 'entryTime', 'time', 'duration', 'targetClass'],
+                            },
+                          },
                         },
-                        required: ['name', 'subjectCode', 'entryTime', 'time', 'duration', 'targetClass'],
+                        required: ['period', 'subjects'],
                       },
                     },
                   },
-                  required: ['period', 'subjects'],
+                  required: ['date', 'notice', 'schedule'],
                 },
               },
             },
-            required: ['date', 'notice', 'schedule'],
-          },
-        },
-      },
+          }),
+          MODEL_TIMEOUT_MS,
+          modelName
+        );
+
+        const rawText = response.text || '';
+        if (!rawText.trim()) {
+          throw new Error('모델이 빈 응답을 반환했습니다.');
+        }
+
+        const parsed = parseJsonSafely(rawText);
+        if (!parsed.length) {
+          throw new Error('추출된 시간표 데이터가 비어 있습니다.');
+        }
+
+        const parsedData = parsed.map((item: any, idx: number) => {
+          const safeDate = String(item.date || `Day-${idx + 1}`).trim();
+          return {
+            id: item.id || `day-parsed-${Date.now()}-${idx}`,
+            date: safeDate,
+            fullTitle: item.fullTitle || `2026학년도 2학기 고사 시간표(${safeDate})`,
+            notice: cleanNoticeText(item.notice),
+            bottomNotice: item.bottomNotice || DEFAULT_BOTTOM_NOTICE,
+            schedule: normalizeScheduleItems(item.schedule || []),
+          };
+        });
+
+        return res.status(200).json({ success: true, model: modelName, data: parsedData });
+      } catch (err: any) {
+        const msg = err?.message || String(err);
+        console.warn(`[Vercel API] 모델 실패 (${modelName}):`, msg);
+        errors.push(`${modelName}: ${msg}`);
+      }
+    }
+
+    return res.status(502).json({
+      success: false,
+      error: `모든 Gemini 모델 호출에 실패했습니다. (${errors.join(' | ')})`,
     });
-
-    let rawText = response.text || '[]';
-    // Clean code blocks if present
-    rawText = rawText.replace(/^```json\s*/, '').replace(/\s*```$/, '').trim();
-    let parsedData = JSON.parse(rawText);
-
-    parsedData = parsedData.map((item: any, idx: number) => ({
-      id: item.id || `day-parsed-${Date.now()}-${idx}`,
-      date: item.date || `10/${12 + idx}`,
-      fullTitle: item.fullTitle || `2026학년도 2학기 1차 고사 시간표(${item.date || `10/${12 + idx}`})`,
-      notice: cleanNoticeText(item.notice),
-      bottomNotice: item.bottomNotice || DEFAULT_BOTTOM_NOTICE,
-      schedule: item.schedule || [],
-    }));
-
-    return res.status(200).json({ success: true, data: parsedData });
   } catch (error: any) {
     console.error('Extraction Error on Vercel API:', error);
     return res.status(500).json({
