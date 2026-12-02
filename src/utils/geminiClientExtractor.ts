@@ -118,13 +118,15 @@ function normalizeScheduleItems(schedule: any[]): any[] {
     return {
       period: periodBlock?.period || '',
       subjects: subjects.map((subj: any) => {
+        const subjName = String(subj?.name || '').trim();
+        const skipEntry = /금속탐지기|조례|종례|복장검사|점심|휴식|등교/.test(subjName);
         const normalizedTime = normalizeTimeRange(subj?.time);
-        const normalizedEntry = normalizeClock(subj?.entryTime);
+        const normalizedEntry = skipEntry ? '' : normalizeClock(subj?.entryTime);
         return {
           ...subj,
-          name: String(subj?.name || '').trim(),
+          name: subjName,
           subjectCode: String(subj?.subjectCode || '').trim(),
-          entryTime: normalizedEntry || String(subj?.entryTime || '').trim(),
+          entryTime: skipEntry ? '' : (normalizedEntry || String(subj?.entryTime || '').trim()),
           time: normalizedTime || String(subj?.time || '').trim(),
           duration: calcDurationMinutes(normalizedTime, subj?.duration),
           targetClass: String(subj?.targetClass || '').trim(),
@@ -189,7 +191,7 @@ export async function extractScheduleWithClientGemini(params: ExtractParams): Pr
 3. 시간 오타 보정 및 소요 시간/입실 시간 계산:
   - 원본 문서에 콜론 위치 오타(예: "1040:~11:20", "11:50~1210:", "08:20~0930:", "1210:~13:10")나 한 자리 시각(예: "9:50")이 있더라도 반드시 표준 형식 "HH:MM ~ HH:MM"(예: "10:40 ~ 11:20")과 "HH:MM"(예: "09:50")으로 보정하십시오.
   - 소요 시간(duration)은 시작/종료 시각 차이를 분 단위 정수로 계산해 입력하십시오.
-  - 입실 완료 시간(entryTime)은 표의 복장검사/자습입실/예비령 시작 시각을 우선 반영하고, 별도 표기가 없으면 시험 시작 10분 전 시각을 기재하십시오.
+  - 입실 완료 시간(entryTime)은 시험 과목과 자습입실 표기가 있는 항목에만 기재하십시오. '금속탐지기 검사', '조례', '종례', '복장검사', '점심시간' 등 시험이 아닌 사전 검사·행정 단계는 준비령/입실이 불필요하므로 entryTime을 반드시 빈 문자열("")로 비워 두십시오.
 
 4. 과목명 및 과목코드 분리:
   - 과목명에 괄호로 과목코드(예: '기하(03)', '경제수학(04)')가 포함된 경우 괄호 안의 번호만 'subjectCode'에 넣고, 'name'에는 순수 과목명만 남기십시오. 코드가 없는 자습·금속탐지기 검사 등은 빈 문자열("")로 두십시오.

@@ -151,13 +151,15 @@ function normalizeScheduleItems(schedule: any[]): any[] {
     return {
       period: periodBlock?.period || '',
       subjects: subjects.map((subj: any) => {
+        const subjName = String(subj?.name || '').trim();
+        const skipEntry = /금속탐지기|조례|종례|복장검사|점심|휴식|등교/.test(subjName);
         const normalizedTime = normalizeTimeRange(subj?.time);
-        const normalizedEntry = normalizeClock(subj?.entryTime);
+        const normalizedEntry = skipEntry ? '' : normalizeClock(subj?.entryTime);
         return {
           ...subj,
-          name: String(subj?.name || '').trim(),
+          name: subjName,
           subjectCode: String(subj?.subjectCode || '').trim(),
-          entryTime: normalizedEntry || String(subj?.entryTime || '').trim(),
+          entryTime: skipEntry ? '' : (normalizedEntry || String(subj?.entryTime || '').trim()),
           time: normalizedTime || String(subj?.time || '').trim(),
           duration: calcDurationMinutes(normalizedTime, subj?.duration),
           targetClass: String(subj?.targetClass || '').trim(),
@@ -240,7 +242,7 @@ export default async function handler(req: any, res: any) {
   - 같은 교시에 시험 시간이나 대상 반이 다른 여러 과목·자습이 있으면 각각 개별 객체로 분리하십시오.
 3. 시간 오타 보정 및 entryTime 매핑:
   - "1040:~11:20", "11:50~1210:", "08:20~0930:" 같은 콜론 오타나 "9:50" 같은 표기를 모두 "HH:MM ~ HH:MM", "HH:MM" 표준 형식으로 보정하십시오.
-  - 복장검사/자습입실/예비령 시각을 entryTime으로 추출하고, 없으면 시험 시작 10분 전을 계산하십시오.
+  - 시험 과목과 자습입실 표기가 있는 항목만 entryTime을 추출하고, '금속탐지기 검사', '조례', '종례', '복장검사', '점심시간' 등 비시험 단계는 반드시 빈 문자열("")로 두십시오.
 4. 과목코드 분리:
   - '경제수학(04)'처럼 괄호 안 번호는 subjectCode로 분리하고, name에는 순수 과목명만 남기십시오.
 5. 비시험 시간대 및 모든 교시 포함:

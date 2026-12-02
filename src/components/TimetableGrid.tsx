@@ -819,7 +819,9 @@ export const TimetableGrid: React.FC<TimetableGridProps> = ({
                                       )}
                                     </td>
                                     <td className="py-3 px-3 font-bold text-slate-600 leading-tight">
-                                      {sub.prepTimeRange ? (
+                                      {/금속탐지기|조례|종례|복장검사|점심|휴식|등교/.test(sub.name || '') ? (
+                                        <span className="text-slate-400 font-mono">-</span>
+                                      ) : sub.prepTimeRange ? (
                                         <div className="flex flex-col">
                                           <span className="text-[10px] font-black text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded w-fit border border-indigo-200">
                                             준비령
@@ -1008,7 +1010,7 @@ export const TimetableGrid: React.FC<TimetableGridProps> = ({
                                     <span>{subject.targetClass}</span>
                                     <Edit2 className="w-2.5 h-2.5 opacity-40 group-hover/tc:opacity-100 transition" />
                                   </button>
-                                  {subject.entryTime && (
+                                  {subject.entryTime && !/금속탐지기|조례|종례|복장검사|점심|휴식|등교/.test(subject.name || '') && (
                                     <span className="text-[11px] font-bold text-slate-600 bg-slate-100 px-2 py-1 rounded-md inline-flex flex-col items-center leading-tight">
                                       <span>{subject.entryTime.replace('입실', '').trim()}</span>
                                       <span className="text-[10px] text-slate-500">입실</span>

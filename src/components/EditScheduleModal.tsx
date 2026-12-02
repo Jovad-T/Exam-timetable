@@ -93,7 +93,17 @@ export const EditScheduleModal: React.FC<EditScheduleModalProps> = ({
 
       setName(rawName);
       setSubjectCode(code);
-      setEntryTime(initialSubject.preliminaryBell || initialSubject.entryTime || (isMockMode ? '08:25' : '09:10'));
+      const isNoPrepSubject = /금속탐지기|조례|종례|복장검사|점심|휴식|등교/.test(rawName);
+      const initialEntry = initialSubject.preliminaryBell || initialSubject.entryTime;
+      setEntryTime(
+        isNoPrepSubject
+          ? ''
+          : initialEntry !== undefined
+          ? initialEntry
+          : isMockMode
+          ? '08:25'
+          : '09:10'
+      );
       setPrepTimeRange(
         initialSubject.prepTimeRange
           ? initialSubject.prepTimeRange.replace(/\s+/g, '')
@@ -492,7 +502,10 @@ export const EditScheduleModal: React.FC<EditScheduleModalProps> = ({
                     onChange={(e) => setEntryTime(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-indigo-300 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 font-black text-slate-900 appearance-none pr-8 cursor-pointer"
                   >
-                    {!TIME_OPTIONS.includes(entryTime) && (
+                    {!isMockMode && (
+                      <option value="">없음 (준비령/입실 미사용)</option>
+                    )}
+                    {entryTime && !TIME_OPTIONS.includes(entryTime) && (
                       <option value={entryTime}>{entryTime} (현재 설정값)</option>
                     )}
                     {TIME_OPTIONS.map((t) => (
@@ -642,7 +655,7 @@ export const EditScheduleModal: React.FC<EditScheduleModalProps> = ({
               <div className="text-[11px] text-slate-500 flex items-center gap-1.5 pt-0.5">
                 <ArrowRight className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
                 <span>
-                  최종 적용: 입실 <strong>{entryTime}</strong> | 시험 시간 <strong>{startTime} ~ {endTime}</strong> ({duration}분)
+                  최종 적용: 입실 <strong>{entryTime || '없음'}</strong> | 시험 시간 <strong>{startTime} ~ {endTime}</strong> ({duration}분)
                 </span>
               </div>
             </div>

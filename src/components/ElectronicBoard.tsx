@@ -911,10 +911,11 @@ export const ElectronicBoard: React.FC<ElectronicBoardProps> = ({
       };
 
       effectiveSubjects.forEach((s) => {
+        const isNoPrepSubject = /금속탐지기|조례|종례|복장검사|점심|휴식|등교/.test(s.name || '');
         let sStart = '';
         let sEnd = '';
         let sEntry = '';
-        if (s.entryTime) {
+        if (!isNoPrepSubject && s.entryTime) {
           const entryMatch = s.entryTime.match(/(\d{1,2})\s*:\s*(\d{2})/);
           if (entryMatch) sEntry = normTime(`${entryMatch[1]}:${entryMatch[2]}`);
         }
@@ -927,7 +928,7 @@ export const ElectronicBoard: React.FC<ElectronicBoardProps> = ({
         const startSec = sStart ? toSec(sStart) : 0;
         const endSec = sEnd ? toSec(sEnd) : 0;
         if (startSec > 0 && endSec > startSec) {
-          const entrySec = sEntry ? toSec(sEntry) : Math.max(0, startSec - 600);
+          const entrySec = isNoPrepSubject || !sEntry ? startSec : toSec(sEntry);
           const nameWithCode = s.subjectCode && !s.name.includes('(') ? `${s.name}(${s.subjectCode})` : s.name;
 
           items.push({
@@ -1063,7 +1064,7 @@ export const ElectronicBoard: React.FC<ElectronicBoardProps> = ({
         const timeToStart = p.startSec - effectiveNowSec;
         return timeToStart <= 300 && timeToStart > 270; // 5분 전 (300초 ~ 270초)
       });
-      if (prepAlertTarget && startAlertEnabled && isSoundEnabled && !prepAlertTarget.subjectNames.includes('자습')) {
+      if (prepAlertTarget && startAlertEnabled && isSoundEnabled && !/자습|금속탐지기|조례|종례|복장검사|점심|휴식|등교/.test(prepAlertTarget.subjectNames)) {
         const prepAlertKey = `prep-${prepAlertTarget.periodName}-${prepAlertTarget.startTime}`;
         if (lastPlayedPrepAlertKeyRef.current !== prepAlertKey) {
           audioAlert.playAlertSound(alertSettings?.soundType || 'chime', alertSettings?.volume || 0.7);
@@ -1176,11 +1177,11 @@ export const ElectronicBoard: React.FC<ElectronicBoardProps> = ({
           remainingSeconds: remaining,
           remainingFormatted: formatRemaining(remaining),
           percent: parseFloat(pct.toFixed(1)),
-          isEndingSoon: isEndingSoon && !active.subjectNames.includes('자습'),
+          isEndingSoon: isEndingSoon && !/자습|금속탐지기|조례|종례|복장검사|점심|휴식|등교/.test(active.subjectNames),
           isStartingSoon: false,
           activePeriodIndex: active.pIdx,
           nextPeriodIndex: active.pIdx,
-          statusTitle: active.subjectNames.includes('자습')
+          statusTitle: /자습|금속탐지기|조례|종례|복장검사|점심|휴식|등교/.test(active.subjectNames)
             ? `[${active.periodName}] ${active.subjectNames} 진행 중`
             : `[${active.periodName}] ${active.subjectNames} 시험 진행 중`,
           statusSubtitle: active.subjectNames.includes('자습')
@@ -2576,7 +2577,9 @@ export const ElectronicBoard: React.FC<ElectronicBoardProps> = ({
 
                             {/* Entry Time / 준비령 (입실) */}
                             <div className="col-span-2 text-center text-indigo-950 font-black text-sm sm:text-base md:text-xl bg-indigo-50 border-2 border-indigo-300 py-1.5 px-2 rounded-xl shadow-xs flex flex-col items-center justify-center leading-tight min-h-[52px]">
-                              {sub.prepTimeRange ? (
+                              {/금속탐지기|조례|종례|복장검사|점심|휴식|등교/.test(sub.name || '') ? (
+                                <span className="text-slate-400 font-mono">-</span>
+                              ) : sub.prepTimeRange ? (
                                 <>
                                   <span className="text-[10px] sm:text-xs bg-indigo-600 text-white px-1.5 py-0.2 rounded font-black mb-0.5">
                                     준비령
@@ -3342,7 +3345,7 @@ export const ElectronicBoard: React.FC<ElectronicBoardProps> = ({
                             입실 시간
                           </div>
                           <div className="text-2xl sm:text-3xl md:text-4xl font-black text-slate-950 font-mono tabular-nums tracking-tight whitespace-nowrap truncate">
-                            {primarySubject.entryTime ? primarySubject.entryTime.replace('입실', '').trim() : '09:20'}
+                            {primarySubject.entryTime && !/금속탐지기|조례|종례|복장검사|점심|휴식|등교/.test(primarySubject.name || '') ? primarySubject.entryTime.replace('입실', '').trim() : '-'}
                           </div>
                         </div>
                       </div>
