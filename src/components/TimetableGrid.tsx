@@ -204,21 +204,21 @@ export const TimetableGrid: React.FC<TimetableGridProps> = ({
         </div>
 
         {/* Sub-toolbar: Quick Date / Mode Selector & Action Shortcuts */}
-        <div className="p-4 bg-slate-50/90 border-t border-slate-200/80 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-xs font-black text-slate-600 mr-1 flex items-center gap-1">
+        <div className="p-4 bg-slate-50/90 border-t border-slate-200/80 flex flex-col gap-3">
+          {/* 1행: 정기고사 전체 및 일자별 탭 일렬 배치 */}
+          <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto pb-0.5">
+            <span className="text-xs font-black text-slate-600 mr-1 flex items-center gap-1 shrink-0 whitespace-nowrap">
               <Calendar className="w-3.5 h-3.5 text-indigo-600" />
               <span>빠른 일정 선택:</span>
             </span>
 
-            {/* 정기고사 날짜 탭들 */}
             {(adminTab === 'regular' || adminTab === 'both') && regularSchedules.length > 0 && (
               <>
                 {adminTab === 'regular' && regularSchedules.length > 1 && onSelectDayTab && (
                   <button
                     type="button"
                     onClick={() => onSelectDayTab('ALL')}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-black transition cursor-pointer border flex items-center gap-1 ${
+                    className={`px-3 py-1.5 rounded-xl text-xs font-black transition cursor-pointer border flex items-center gap-1 shrink-0 whitespace-nowrap ${
                       activeDayTab === 'ALL'
                         ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
                         : 'bg-white hover:bg-emerald-50 text-slate-700 border-slate-200'
@@ -240,22 +240,24 @@ export const TimetableGrid: React.FC<TimetableGridProps> = ({
                         onChangeAdminTab?.('regular');
                         onSelectDayTab?.(rDay.id || rDay.date);
                       }}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-black transition cursor-pointer border flex items-center gap-1 ${
+                      className={`px-3 py-1.5 rounded-xl text-xs font-black transition cursor-pointer border flex items-center gap-1 shrink-0 whitespace-nowrap ${
                         isSel
                           ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
                           : 'bg-white hover:bg-emerald-50 text-emerald-900 border-emerald-200'
                       }`}
                     >
-                      <BookOpen className="w-3 h-3 text-emerald-500" />
+                      <BookOpen className={`w-3 h-3 ${isSel ? 'text-emerald-100' : 'text-emerald-500'}`} />
                       <span>정기고사 {rDay.date}</span>
                     </button>
                   );
                 })}
               </>
             )}
+          </div>
 
-            {/* 모의고사 탭 버튼 */}
-            {mockSchedules.map((mDay) => {
+          {/* 2행: 모의고사 탭(좌) + 실행 액션 버튼(우) */}
+          <div className="flex items-center gap-2 flex-wrap pt-2.5 border-t border-slate-200/70">
+            {mockSchedules.map((mDay, idx) => {
               const isSel = adminTab === 'mock';
               return (
                 <button
@@ -265,7 +267,7 @@ export const TimetableGrid: React.FC<TimetableGridProps> = ({
                     onChangeAdminTab?.('mock');
                     onSelectDayTab?.(mDay.id || mDay.date);
                   }}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-black transition cursor-pointer border flex items-center gap-1 ${
+                  className={`${idx === mockSchedules.length - 1 ? 'mr-auto ' : ''}px-3 py-1.5 rounded-xl text-xs font-black transition cursor-pointer border flex items-center gap-1 shrink-0 whitespace-nowrap ${
                     isSel
                       ? 'bg-purple-600 text-white border-purple-600 shadow-xs'
                       : 'bg-purple-50 hover:bg-purple-100 text-purple-900 border-purple-200'
@@ -276,9 +278,6 @@ export const TimetableGrid: React.FC<TimetableGridProps> = ({
                 </button>
               );
             })}
-          </div>
-
-          <div className="flex items-center gap-2 flex-wrap shrink-0">
             {onAddDay && (
               <button
                 type="button"
