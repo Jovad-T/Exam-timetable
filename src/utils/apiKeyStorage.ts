@@ -5,16 +5,18 @@
 
 const STORAGE_KEY = 'custom_gemini_key';
 const MODEL_STORAGE_KEY = 'custom_gemini_model';
+const MODEL_MIGRATION_KEY = 'custom_gemini_model_migrated_v4';
 const SALT = 'AI_EXAM_SCHEDULE_SECURE_2026';
 
-export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+export const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
 
 export const SUPPORTED_GEMINI_MODELS = [
+  'gemini-4-hydrogen',
+  'gemini-4-neon',
+  'gemini-4-carbon',
+  'gemini-4-argon',
   'gemini-3.5-flash-lite',
-  'gemini-3.1-flash-lite',
-  'gemini-3-flash-preview',
   'gemini-3.8-flash',
-  'gemini-3.1-pro-preview',
 ];
 
 function xorCipher(text: string, key: string): string {
@@ -25,9 +27,6 @@ function xorCipher(text: string, key: string): string {
   return result;
 }
 
-/**
- * Encrypts and saves the Gemini API Key to localStorage.
- */
 export function saveGeminiApiKey(rawKey: string): void {
   if (typeof window === 'undefined') return;
   const trimmed = (rawKey || '').trim();
@@ -45,9 +44,6 @@ export function saveGeminiApiKey(rawKey: string): void {
   }
 }
 
-/**
- * Retrieves and decrypts the Gemini API Key from localStorage.
- */
 export function getGeminiApiKey(): string {
   if (typeof window === 'undefined') return '';
   try {
@@ -84,28 +80,28 @@ export function getGeminiApiKey(): string {
   }
 }
 
-/**
- * Removes the stored Gemini API Key.
- */
 export function clearGeminiApiKey(): void {
   if (typeof window === 'undefined') return;
   localStorage.removeItem(STORAGE_KEY);
 }
 
-/**
- * Saves preferred Gemini Model
- */
 export function saveGeminiModel(model: string): void {
   if (typeof window === 'undefined') return;
   const safeModel = SUPPORTED_GEMINI_MODELS.includes(model) ? model : DEFAULT_GEMINI_MODEL;
   localStorage.setItem(MODEL_STORAGE_KEY, safeModel);
+  localStorage.setItem(MODEL_MIGRATION_KEY, '1');
 }
 
-/**
- * Retrieves preferred Gemini Model with automatic migration from deprecated models
- */
 export function getGeminiModel(): string {
   if (typeof window === 'undefined') return DEFAULT_GEMINI_MODEL;
+
+  // One-time migration to Gemini 4 Hydrogen for existing browser sessions
+  if (!localStorage.getItem(MODEL_MIGRATION_KEY)) {
+    localStorage.setItem(MODEL_STORAGE_KEY, DEFAULT_GEMINI_MODEL);
+    localStorage.setItem(MODEL_MIGRATION_KEY, '1');
+    return DEFAULT_GEMINI_MODEL;
+  }
+
   const stored = localStorage.getItem(MODEL_STORAGE_KEY);
   if (!stored || !SUPPORTED_GEMINI_MODELS.includes(stored)) {
     localStorage.setItem(MODEL_STORAGE_KEY, DEFAULT_GEMINI_MODEL);

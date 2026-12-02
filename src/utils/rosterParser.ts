@@ -1408,7 +1408,7 @@ async function callAiRosterFallback(params: {
         });
       }
 
-      const modelsToTry = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3-flash-preview', 'gemini-3.8-flash'];
+      const modelsToTry = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3-flash-preview', 'gemini-3.8-flash'];
       for (const modelName of modelsToTry) {
         try {
           const response = await client.models.generateContent({

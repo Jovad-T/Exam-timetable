@@ -173,7 +173,7 @@ export const ImageUploaderModal: React.FC<ImageUploaderModalProps> = ({
         } catch (directErr: any) {
           directErrorMsg = directErr?.message || String(directErr);
           console.warn('Direct client Gemini attempt failed, trying backend route:', directErr);
-          if (directErrorMsg.includes('API_KEY_INVALID') || directErrorMsg.includes('403')) {
+          if (directErrorMsg.includes('API_KEY_INVALID')) {
             throw new Error('Gemini API 키가 유효하지 않습니다. Google AI Studio에서 키를 다시 확인해주세요.');
           }
         }
@@ -309,11 +309,12 @@ export const ImageUploaderModal: React.FC<ImageUploaderModalProps> = ({
                 }}
                 className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
               >
-                <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite (권장 - 안정적 초고속 & 자동 폴백)</option>
-                <option value="gemini-3.1-flash-lite">Gemini 3.1 Flash Lite (경량 고속)</option>
-                <option value="gemini-3-flash-preview">Gemini 3 Flash Preview (복잡한 표 정밀 분석)</option>
-                <option value="gemini-3.8-flash">Gemini 3.8 Flash (최신 모델)</option>
-                <option value="gemini-3.1-pro-preview">Gemini 3.1 Pro Preview (심층 추론)</option>
+                <option value="gemini-4-hydrogen">Gemini 4 Hydrogen (권장 - 무료 티어 지원 · 자동 폴백)</option>
+                <option value="gemini-4-neon">Gemini 4 Neon (PDF·복합 표 정밀 분석 · 유료 티어)</option>
+                <option value="gemini-4-carbon">Gemini 4 Carbon (최상위 플래그십 · 유료 티어)</option>
+                <option value="gemini-4-argon">Gemini 4 Argon (추론 특화 · 유료 티어)</option>
+                <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite (초고속 대체 모델)</option>
+                <option value="gemini-3.8-flash">Gemini 3.8 Flash (Gemini 3 최신)</option>
                 <option value="groq-llama-3.3-70b">Groq Llama 3.3 70B (대체 엔진)</option>
                 <option value="groq-deepseek-r1">Groq DeepSeek R1 (대체 심층 추론)</option>
               </select>

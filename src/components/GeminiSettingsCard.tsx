@@ -68,12 +68,14 @@ export const GeminiSettingsCard: React.FC = () => {
       console.error('Gemini API test error:', err);
       const errMsg = err?.message || String(err);
       let friendlyMsg = 'API 키 인증에 실패했습니다.';
-      if (errMsg.includes('API_KEY_INVALID') || errMsg.includes('403') || errMsg.includes('invalid')) {
+      if (errMsg.includes('API_KEY_INVALID') || errMsg.includes('invalid')) {
         friendlyMsg = '유효하지 않은 API 키입니다. Google AI Studio에서 키를 다시 확인해주세요.';
+      } else if (errMsg.includes('403') || errMsg.includes('billing') || errMsg.includes('429')) {
+        friendlyMsg = `선택한 모델(${model})은 유료 티어 전용이거나 호출 한도를 초과했습니다. 무료 티어 지원 모델인 Gemini 4 Hydrogen 또는 Gemini 3.5 Flash Lite를 선택해보세요.`;
       } else if (errMsg.includes('404') || errMsg.includes('not found')) {
-        friendlyMsg = `선택한 모델(${model})을 찾을 수 없습니다. Gemini 3.5 Flash Lite를 선택해보세요.`;
+        friendlyMsg = `선택한 모델(${model})을 찾을 수 없습니다. Gemini 4 Hydrogen 또는 Gemini 3.5 Flash Lite를 선택해보세요.`;
       } else if (errMsg.includes('503') || errMsg.includes('UNAVAILABLE')) {
-        friendlyMsg = `선택한 모델(${model})이 현재 일시적 과부하 상태입니다. Gemini 3.5 Flash Lite로 변경해 테스트해보세요.`;
+        friendlyMsg = `선택한 모델(${model})이 일시적 과부하 상태입니다. Gemini 4 Hydrogen 또는 Gemini 3.5 Flash Lite로 변경해 테스트해보세요.`;
       } else {
         friendlyMsg = `연결 오류: ${errMsg}`;
       }
@@ -157,11 +159,12 @@ export const GeminiSettingsCard: React.FC = () => {
             }}
             className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
           >
-            <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite (권장 - 안정적 초고속)</option>
-            <option value="gemini-3.1-flash-lite">Gemini 3.1 Flash Lite (경량 고속)</option>
-            <option value="gemini-3-flash-preview">Gemini 3 Flash Preview (복잡한 표 정밀 분석)</option>
-            <option value="gemini-3.8-flash">Gemini 3.8 Flash (최신 모델)</option>
-            <option value="gemini-3.1-pro-preview">Gemini 3.1 Pro Preview (심층 추론)</option>
+            <option value="gemini-4-hydrogen">Gemini 4 Hydrogen (권장 - 무료 티어 지원 · 최신 고속)</option>
+            <option value="gemini-4-neon">Gemini 4 Neon (PDF·복합 표 정밀 분석 · 유료 티어)</option>
+            <option value="gemini-4-carbon">Gemini 4 Carbon (최상위 플래그십 · 유료 티어)</option>
+            <option value="gemini-4-argon">Gemini 4 Argon (추론 특화 · 유료 티어)</option>
+            <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite (초고속 대체 모델)</option>
+            <option value="gemini-3.8-flash">Gemini 3.8 Flash (Gemini 3 최신)</option>
           </select>
         </div>
 

@@ -14,15 +14,40 @@ export interface ExtractParams {
 const MODEL_TIMEOUT_MS = 45_000;
 
 function buildModelFallbackList(modelChoice?: string): string[] {
-  const req = (modelChoice || '').toLowerCase();
-  let list: string[];
+  const raw = (modelChoice || '').trim();
+  const req = raw.toLowerCase();
+  const isDeprecated = req.includes('1.5') || req.includes('2.0') || req.includes('2.5');
+  const list: string[] = [];
 
-  if (req.includes('pro')) {
-    list = ['gemini-3.1-pro-preview', 'gemini-3.5-flash-lite', 'gemini-3-flash-preview', 'gemini-3.8-flash'];
+  if (raw && req.startsWith('gemini-') && !isDeprecated) {
+    list.push(raw);
+  }
+
+  if (req.includes('neon') || req.includes('carbon') || req.includes('argon') || req.includes('pro')) {
+    list.push(
+      'gemini-4-neon',
+      'gemini-4-hydrogen',
+      'gemini-3.5-flash-lite',
+      'gemini-3.1-flash-lite',
+      'gemini-3-flash-preview',
+      'gemini-3.8-flash'
+    );
   } else if (req.includes('lite')) {
-    list = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.1-flash-lite-preview', 'gemini-3-flash-preview'];
+    list.push(
+      'gemini-3.5-flash-lite',
+      'gemini-4-hydrogen',
+      'gemini-3.1-flash-lite',
+      'gemini-3-flash-preview',
+      'gemini-3.8-flash'
+    );
   } else {
-    list = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.1-flash-lite-preview', 'gemini-3-flash-preview', 'gemini-3.8-flash', 'gemini-3.1-pro-preview'];
+    list.push(
+      'gemini-4-hydrogen',
+      'gemini-3.5-flash-lite',
+      'gemini-3.1-flash-lite',
+      'gemini-3-flash-preview',
+      'gemini-3.8-flash'
+    );
   }
 
   return Array.from(new Set(list));
