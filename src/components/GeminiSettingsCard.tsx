@@ -1,18 +1,23 @@
 import React, { useState, useEffect } from 'react';
 import { Key, Cpu, Save, CheckCircle2, AlertCircle, Eye, EyeOff, ExternalLink, Sparkles, RefreshCw } from 'lucide-react';
-import { saveGeminiApiKey, getGeminiApiKey, saveGeminiModel, getGeminiModel } from '../utils/apiKeyStorage';
+import {
+  saveGeminiApiKey,
+  getGeminiApiKey,
+  saveGeminiModel,
+  getGeminiModel,
+  DEFAULT_GEMINI_MODEL,
+} from '../utils/apiKeyStorage';
 import { GoogleGenAI } from '@google/genai';
 
 export const GeminiSettingsCard: React.FC = () => {
   const [apiKey, setApiKey] = useState('');
   const [showKey, setShowKey] = useState(false);
-  const [model, setModel] = useState('gemini-3.8-flash');
+  const [model, setModel] = useState(DEFAULT_GEMINI_MODEL);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
 
   useEffect(() => {
-    // Load decrypted key and model from secure storage
     const storedKey = getGeminiApiKey();
     if (storedKey) {
       setApiKey(storedKey);
@@ -43,20 +48,19 @@ export const GeminiSettingsCard: React.FC = () => {
 
     try {
       const client = new GoogleGenAI({ apiKey: keyToTest });
-      // Quick test using gemini-3.8-flash
+      const targetModel = model || DEFAULT_GEMINI_MODEL;
       const response = await client.models.generateContent({
-        model: model || 'gemini-3.8-flash',
+        model: targetModel,
         contents: 'Ping test. Reply with OK.',
       });
 
       if (response && response.text) {
         setTestResult({
           success: true,
-          message: `API 키 검증 성공! (${model} 모델 정상 응답)`,
+          message: `API 키 검증 성공! (${targetModel} 모델 정상 응답)`,
         });
-        // Auto-save when valid
         saveGeminiApiKey(keyToTest);
-        saveGeminiModel(model);
+        saveGeminiModel(targetModel);
       } else {
         throw new Error('응답을 받지 못했습니다.');
       }
@@ -67,7 +71,9 @@ export const GeminiSettingsCard: React.FC = () => {
       if (errMsg.includes('API_KEY_INVALID') || errMsg.includes('403') || errMsg.includes('invalid')) {
         friendlyMsg = '유효하지 않은 API 키입니다. Google AI Studio에서 키를 다시 확인해주세요.';
       } else if (errMsg.includes('404') || errMsg.includes('not found')) {
-        friendlyMsg = `선택한 모델(${model})을 찾을 수 없습니다. Gemini 2.5 Flash를 선택해보세요.`;
+        friendlyMsg = `선택한 모델(${model})을 찾을 수 없습니다. Gemini 3.5 Flash Lite를 선택해보세요.`;
+      } else if (errMsg.includes('503') || errMsg.includes('UNAVAILABLE')) {
+        friendlyMsg = `선택한 모델(${model})이 현재 일시적 과부하 상태입니다. Gemini 3.5 Flash Lite로 변경해 테스트해보세요.`;
       } else {
         friendlyMsg = `연결 오류: ${errMsg}`;
       }
@@ -92,7 +98,7 @@ export const GeminiSettingsCard: React.FC = () => {
         시간표 이미지 및 PDF 고속 AI 파싱에 사용할 Gemini API 키를 등록합니다.
         저장된 키는 암호화되어 브라우저에 안전하게 보관되며 시험 시간표 분석 시에만 사용됩니다.
       </p>
-      
+
       <div className="space-y-3.5">
         <div>
           <label className="block text-xs font-bold text-slate-700 mb-1.5 flex items-center justify-between">
@@ -127,8 +133,7 @@ export const GeminiSettingsCard: React.FC = () => {
                 {showKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
               </button>
             </div>
-            
-            {/* Primary Save Button */}
+
             <button
               type="button"
               onClick={handleSave}
@@ -152,15 +157,14 @@ export const GeminiSettingsCard: React.FC = () => {
             }}
             className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
           >
-            <option value="gemini-3.8-flash">Gemini 3.8 Flash (최신)</option>
-            <option value="gemini-3.5-flash">Gemini 3.5 Flash</option>
-            <option value="gemini-3.1-flash-lite">Gemini 3.1 Flash Lite</option>
-            <option value="gemini-1.5-pro">Gemini 1.5 Pro</option>
-            <option value="gemini-2.0-flash">Gemini 2.0 Flash</option>
+            <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite (권장 - 안정적 초고속)</option>
+            <option value="gemini-3.1-flash-lite">Gemini 3.1 Flash Lite (경량 고속)</option>
+            <option value="gemini-3-flash-preview">Gemini 3 Flash Preview (복잡한 표 정밀 분석)</option>
+            <option value="gemini-3.8-flash">Gemini 3.8 Flash (최신 모델)</option>
+            <option value="gemini-3.1-pro-preview">Gemini 3.1 Pro Preview (심층 추론)</option>
           </select>
         </div>
 
-        {/* Action Controls & Testing */}
         <div className="flex items-center gap-2 pt-1">
           <button
             type="button"
@@ -188,7 +192,6 @@ export const GeminiSettingsCard: React.FC = () => {
           )}
         </div>
 
-        {/* Test Connection Results */}
         {testResult && (
           <div
             className={`p-2.5 rounded-lg text-xs flex items-center gap-2 ${

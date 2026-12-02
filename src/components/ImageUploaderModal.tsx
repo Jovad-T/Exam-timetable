@@ -1,11 +1,16 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { X, Upload, Sparkles, FileText, FileImage, AlertCircle, CheckCircle, RefreshCw, Cpu, Brain, Key } from 'lucide-react';
+import { X, Upload, Sparkles, FileText, FileImage, AlertCircle, RefreshCw, Cpu, Brain, Key } from 'lucide-react';
 import { ScheduleData } from '../types/schedule';
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf';
-import { getGeminiApiKey, saveGeminiApiKey, getGeminiModel, saveGeminiModel } from '../utils/apiKeyStorage';
+import {
+  getGeminiApiKey,
+  saveGeminiApiKey,
+  getGeminiModel,
+  saveGeminiModel,
+  DEFAULT_GEMINI_MODEL,
+} from '../utils/apiKeyStorage';
 import { extractScheduleWithClientGemini } from '../utils/geminiClientExtractor';
 
-// Configure pdf.js worker from cdn
 pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version}/pdf.worker.min.js`;
 
 interface ImageUploaderModalProps {
@@ -24,9 +29,8 @@ export const ImageUploaderModal: React.FC<ImageUploaderModalProps> = ({
   const [extractedText, setExtractedText] = useState<string>('');
   const [mimeType, setMimeType] = useState<string>('image/jpeg');
   const [fileName, setFileName] = useState<string>('');
-  
-  // AI Model & Thinking options
-  const [modelChoice, setModelChoice] = useState<string>(() => getGeminiModel() || 'gemini-3.8-flash');
+
+  const [modelChoice, setModelChoice] = useState<string>(() => getGeminiModel() || DEFAULT_GEMINI_MODEL);
   const [thinkingLevel, setThinkingLevel] = useState<string>('balanced');
   const [customApiKey, setCustomApiKey] = useState<string>(() => getGeminiApiKey() || '');
   const [customGroqApiKey, setCustomGroqApiKey] = useState<string>(() => {
@@ -42,7 +46,6 @@ export const ImageUploaderModal: React.FC<ImageUploaderModalProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    // Sync API key when opened
     if (isOpen) {
       const storedKey = getGeminiApiKey();
       if (storedKey) setCustomApiKey(storedKey);
@@ -68,7 +71,6 @@ export const ImageUploaderModal: React.FC<ImageUploaderModalProps> = ({
     setFileSizeStr(file.size > 1024 * 1024 ? `${sizeInMb} MB` : `${sizeInKb} KB`);
     setErrorMsg(null);
 
-    // 1. Convert any image or PDF file to Data URL (base64) for native Gemini Multimodal analysis
     const reader = new FileReader();
     reader.onerror = () => {
       setErrorMsg('파일을 읽는 도중 오류가 발생했습니다. 다른 파일을 선택해주세요.');
@@ -82,7 +84,6 @@ export const ImageUploaderModal: React.FC<ImageUploaderModalProps> = ({
         setFileType('pdf');
         setMimeType('application/pdf');
 
-        // 2. Safely attempt supplementary text extraction if possible (never blocking or showing errors if worker fails)
         try {
           const arrayBuffer = await file.arrayBuffer();
           if (pdfjsLib && pdfjsLib.getDocument) {
@@ -146,13 +147,13 @@ export const ImageUploaderModal: React.FC<ImageUploaderModalProps> = ({
     setErrorMsg(null);
 
     const effectiveApiKey = (customApiKey || getGeminiApiKey() || '').trim();
+    const isGemini = !modelChoice.startsWith('groq-');
+    let triedDirectClient = false;
+    let directErrorMsg = '';
 
     try {
-      // If user provided a Gemini key and chose a Gemini model, we can run direct client-side extraction first
-      // OR try server route with automatic fallback to client-side
-      const isGemini = !modelChoice.startsWith('groq-');
-
       if (isGemini && effectiveApiKey) {
+        triedDirectClient = true;
         setLoadingStep('Gemini AI 직접 분석 중 (브라우저 직접 연결)...');
         try {
           const clientResult = await extractScheduleWithClientGemini({
@@ -170,15 +171,14 @@ export const ImageUploaderModal: React.FC<ImageUploaderModalProps> = ({
             return;
           }
         } catch (directErr: any) {
+          directErrorMsg = directErr?.message || String(directErr);
           console.warn('Direct client Gemini attempt failed, trying backend route:', directErr);
-          // If direct client attempt failed due to invalid API key, throw user-friendly error
-          if (directErr.message?.includes('API_KEY_INVALID') || directErr.message?.includes('403')) {
+          if (directErrorMsg.includes('API_KEY_INVALID') || directErrorMsg.includes('403')) {
             throw new Error('Gemini API 키가 유효하지 않습니다. Google AI Studio에서 키를 다시 확인해주세요.');
           }
         }
       }
 
-      // Otherwise try server endpoint
       setLoadingStep('서버 AI 엔진에 요청 전송 중...');
       const payload: any = {
         modelChoice,
@@ -201,14 +201,12 @@ export const ImageUploaderModal: React.FC<ImageUploaderModalProps> = ({
         body: JSON.stringify(payload),
       });
 
-      // SAFE JSON PARSING: Avoid "Unexpected token 'A', 'A server e'..." crashes
       const responseText = await response.text();
       let resData: any = null;
       try {
         resData = JSON.parse(responseText);
       } catch {
-        // Server returned non-JSON (e.g. HTML 500 error page "A server error occurred...")
-        if (isGemini && effectiveApiKey) {
+        if (isGemini && effectiveApiKey && !triedDirectClient) {
           setLoadingStep('서버 응답 오류로 브라우저 직접 분석으로 재시도 중...');
           const fallbackResult = await extractScheduleWithClientGemini({
             apiKey: effectiveApiKey,
@@ -226,13 +224,13 @@ export const ImageUploaderModal: React.FC<ImageUploaderModalProps> = ({
         }
 
         throw new Error(
-          `서버 오류 (${response.status}): Vercel 또는 서버에서 처리에 실패했습니다. 관리자 설정(⚙️)에서 Gemini API 키를 저장하시면 브라우저에서 직접 안정적으로 분석할 수 있습니다.`
+          directErrorMsg ||
+            `서버 오류 (${response.status}): Vercel 또는 서버에서 처리에 실패했습니다. 관리자 설정(⚙️)에서 Gemini API 키를 확인해주세요.`
         );
       }
 
       if (!response.ok || !resData?.success) {
-        // If server returned failure and we have an API key, try direct client fallback
-        if (isGemini && effectiveApiKey) {
+        if (isGemini && effectiveApiKey && !triedDirectClient) {
           setLoadingStep('브라우저 직접 분석으로 재시도 중...');
           const fallbackResult = await extractScheduleWithClientGemini({
             apiKey: effectiveApiKey,
@@ -249,7 +247,7 @@ export const ImageUploaderModal: React.FC<ImageUploaderModalProps> = ({
           }
         }
 
-        throw new Error(resData?.error || '시간표 추출에 실패했습니다.');
+        throw new Error(resData?.error || directErrorMsg || '시간표 추출에 실패했습니다.');
       }
 
       if (Array.isArray(resData.data) && resData.data.length > 0) {
@@ -270,7 +268,7 @@ export const ImageUploaderModal: React.FC<ImageUploaderModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
       <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-2xl w-full overflow-hidden relative animate-in fade-in zoom-in duration-200">
-        
+
         {/* Modal Header */}
         <div className="bg-slate-900 text-white px-6 py-4 flex items-center justify-between border-b border-slate-800">
           <div className="flex items-center gap-2.5">
@@ -293,7 +291,7 @@ export const ImageUploaderModal: React.FC<ImageUploaderModalProps> = ({
 
         {/* Modal Content */}
         <div className="p-6 space-y-5">
-          
+
           {/* AI Model & Thinking Level Selectors */}
           <div className="space-y-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
             <div>
@@ -303,17 +301,21 @@ export const ImageUploaderModal: React.FC<ImageUploaderModalProps> = ({
               <select
                 value={modelChoice}
                 onChange={(e) => {
-                  setModelChoice(e.target.value);
-                  saveGeminiModel(e.target.value);
+                  const val = e.target.value;
+                  setModelChoice(val);
+                  if (!val.startsWith('groq-')) {
+                    saveGeminiModel(val);
+                  }
                 }}
                 className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
               >
-                <option value="gemini-3.8-flash">Gemini 3.8 Flash (권장 - 최신 초고속 & 최고 정확도)</option>
-                <option value="gemini-1.5-pro">Gemini 1.5 Pro (복잡한 표/다중 날짜 심층 추론)</option>
-                <option value="gemini-2.0-flash">Gemini 2.0 Flash (안정적 고속)</option>
-                <option value="gemini-1.5-flash">Gemini 1.5 Flash (레거시 호환)</option>
-                <option value="groq-llama-3.3-70b">Groq Llama 3.3 70B (초고속 대형언어모델)</option>
-                <option value="groq-deepseek-r1">Groq DeepSeek R1 (심층 추론)</option>
+                <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite (권장 - 안정적 초고속 & 자동 폴백)</option>
+                <option value="gemini-3.1-flash-lite">Gemini 3.1 Flash Lite (경량 고속)</option>
+                <option value="gemini-3-flash-preview">Gemini 3 Flash Preview (복잡한 표 정밀 분석)</option>
+                <option value="gemini-3.8-flash">Gemini 3.8 Flash (최신 모델)</option>
+                <option value="gemini-3.1-pro-preview">Gemini 3.1 Pro Preview (심층 추론)</option>
+                <option value="groq-llama-3.3-70b">Groq Llama 3.3 70B (대체 엔진)</option>
+                <option value="groq-deepseek-r1">Groq DeepSeek R1 (대체 심층 추론)</option>
               </select>
             </div>
 

@@ -7,6 +7,16 @@ const STORAGE_KEY = 'custom_gemini_key';
 const MODEL_STORAGE_KEY = 'custom_gemini_model';
 const SALT = 'AI_EXAM_SCHEDULE_SECURE_2026';
 
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+
+export const SUPPORTED_GEMINI_MODELS = [
+  'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite',
+  'gemini-3-flash-preview',
+  'gemini-3.8-flash',
+  'gemini-3.1-pro-preview',
+];
+
 function xorCipher(text: string, key: string): string {
   let result = '';
   for (let i = 0; i < text.length; i++) {
@@ -31,7 +41,6 @@ export function saveGeminiApiKey(rawKey: string): void {
     localStorage.setItem(STORAGE_KEY, `enc_${encoded}`);
   } catch (err) {
     console.error('Failed to encrypt Gemini API key:', err);
-    // Fallback simple base64
     localStorage.setItem(STORAGE_KEY, `b64_${btoa(trimmed)}`);
   }
 }
@@ -45,29 +54,25 @@ export function getGeminiApiKey(): string {
     const stored = localStorage.getItem(STORAGE_KEY);
     if (!stored) return '';
 
-    // If stored with new salted encryption prefix
     if (stored.startsWith('enc_')) {
       const b64 = stored.slice(4);
       const ciphered = decodeURIComponent(atob(b64));
       return xorCipher(ciphered, SALT);
     }
 
-    // If stored with legacy simple base64 prefix
     if (stored.startsWith('b64_')) {
       return atob(stored.slice(4));
     }
 
-    // Legacy fallback: check if it looks like a base64 string or plain key
     if (stored.startsWith('AIzaSy')) {
-      // It was stored in plain text previously
-      saveGeminiApiKey(stored); // re-save encrypted
+      saveGeminiApiKey(stored);
       return stored;
     }
 
     try {
       const decoded = atob(stored);
       if (decoded.startsWith('AIzaSy')) {
-        saveGeminiApiKey(decoded); // re-save with current format
+        saveGeminiApiKey(decoded);
         return decoded;
       }
     } catch {}
@@ -92,13 +97,19 @@ export function clearGeminiApiKey(): void {
  */
 export function saveGeminiModel(model: string): void {
   if (typeof window === 'undefined') return;
-  localStorage.setItem(MODEL_STORAGE_KEY, model);
+  const safeModel = SUPPORTED_GEMINI_MODELS.includes(model) ? model : DEFAULT_GEMINI_MODEL;
+  localStorage.setItem(MODEL_STORAGE_KEY, safeModel);
 }
 
 /**
- * Retrieves preferred Gemini Model with a safe default
+ * Retrieves preferred Gemini Model with automatic migration from deprecated models
  */
 export function getGeminiModel(): string {
-  if (typeof window === 'undefined') return 'gemini-3.8-flash';
-  return localStorage.getItem(MODEL_STORAGE_KEY) || 'gemini-3.8-flash';
+  if (typeof window === 'undefined') return DEFAULT_GEMINI_MODEL;
+  const stored = localStorage.getItem(MODEL_STORAGE_KEY);
+  if (!stored || !SUPPORTED_GEMINI_MODELS.includes(stored)) {
+    localStorage.setItem(MODEL_STORAGE_KEY, DEFAULT_GEMINI_MODEL);
+    return DEFAULT_GEMINI_MODEL;
+  }
+  return stored;
 }
