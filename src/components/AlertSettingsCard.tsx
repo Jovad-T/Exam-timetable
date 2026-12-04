@@ -888,7 +888,7 @@ export const AlertSettingsCard: React.FC<AlertSettingsCardProps> = ({
             ))}
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-[360px] overflow-y-auto pr-1">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
             {currentTemplates
               .filter((t) => templateFilterCat === '전체' || t.category === templateFilterCat)
               .map((template) => {
