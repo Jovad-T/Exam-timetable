@@ -20,6 +20,11 @@ app.use(express.json({ limit: "50mb" }));
 app.get("/api/health", (_req, res) => {
   res.json({ status: "ok", timestamp: (/* @__PURE__ */ new Date()).toISOString() });
 });
+app.get("/api/server-time", (_req, res) => {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+  const now = Date.now();
+  res.json({ serverTimeMs: now, iso: new Date(now).toISOString() });
+});
 var ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
   httpOptions: {

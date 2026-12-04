@@ -51,6 +51,13 @@ declare global {
       setFullscreen?: (val: boolean) => Promise<ElectronWindowState>;
       moveToNextDisplay?: () => Promise<{ ok: boolean; singleDisplay?: boolean; state: ElectronWindowState }>;
       minimizeWindow?: () => Promise<{ ok: boolean }>;
+      getServerTime?: () => Promise<{
+        ok: boolean;
+        serverTimeMs?: number;
+        rttMs?: number;
+        source?: string;
+        isSecondResolution?: boolean;
+      }>;
       onWindowStateChange?: (cb: (state: ElectronWindowState) => void) => () => void;
     };
   }

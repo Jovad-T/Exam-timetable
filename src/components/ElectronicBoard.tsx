@@ -44,6 +44,12 @@ import { audioAlert } from '../utils/audioAlert';
 import { SubjectItem } from '../types/schedule';
 import { DEFAULT_ANNOUNCEMENT_TEMPLATES } from './AlertSettingsCard';
 import { getKoreaDate, isTodayScheduleDay } from '../utils/dateUtils';
+import {
+  getServerTimeSyncState,
+  subscribeServerTimeSync,
+  syncServerTime,
+  ServerTimeSyncState,
+} from '../utils/serverTime';
 import { cleanNoticeText, isSuneungOrMockSchedule, isMockSchedule, isSuneungSchedule, isRegularSchedule } from '../data/scheduleData';
 import { ElectronWindowState } from './ElectronUpdateBanner';
 import {
@@ -249,7 +255,15 @@ export const ElectronicBoard: React.FC<ElectronicBoardProps> = ({
   const isFullscreen = externalIsFullscreen !== undefined ? externalIsFullscreen : internalIsFullscreen;
   const [currentTime, setCurrentTime] = useState<string>('');
   const [currentFullDate, setCurrentFullDate] = useState<string>('');
+  const [timeSyncState, setTimeSyncState] = useState<ServerTimeSyncState>(() => getServerTimeSyncState());
   const [isDrawingActive, setIsDrawingActive] = useState<boolean>(false);
+
+  useEffect(() => {
+    setTimeSyncState(getServerTimeSyncState());
+    return subscribeServerTimeSync((next) => {
+      setTimeSyncState(next);
+    });
+  }, []);
   const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
   const [templateCategoryFilter, setTemplateCategoryFilter] = useState<string>('전체');
   const [isBroadcastingTemplate, setIsBroadcastingTemplate] = useState(false);
@@ -1369,6 +1383,7 @@ export const ElectronicBoard: React.FC<ElectronicBoardProps> = ({
     attendance.classNum,
     filterMyClassOnly,
     effectiveSelectedSubjectKeys,
+    timeSyncState.offsetMs,
     alertSettings?.soundType,
     alertSettings?.volume,
   ]);
@@ -1744,10 +1759,25 @@ export const ElectronicBoard: React.FC<ElectronicBoardProps> = ({
                   <span>{currentFullDate}</span>
                 </span>
               )}
-              <span className="text-xs sm:text-sm font-black text-emerald-300 bg-emerald-950/70 px-2.5 py-1 rounded-xl border border-emerald-500/50 flex items-center gap-1.5 shadow-xs font-mono tabular-nums whitespace-nowrap">
+              <button
+                type="button"
+                onClick={() => syncServerTime()}
+                className="text-xs sm:text-sm font-black text-emerald-300 bg-emerald-950/70 hover:bg-emerald-900/80 px-2.5 py-1 rounded-xl border border-emerald-500/50 flex items-center gap-1.5 shadow-xs font-mono tabular-nums whitespace-nowrap transition cursor-pointer"
+                title={
+                  timeSyncState.isSynced
+                    ? `서버 표준시 동기화 완료 (${timeSyncState.source} · 보정 ${(timeSyncState.offsetMs / 1000).toFixed(1)}초) - 클릭하여 재동기화`
+                    : '로컬 PC 시계 사용 중 (클릭하여 서버 표준시 동기화 재시도)'
+                }
+              >
                 <Clock className="w-3.5 h-3.5 text-emerald-400 animate-pulse shrink-0" />
                 <span className="inline-block min-w-[8ch] text-center">{currentTime}</span>
-              </span>
+                {timeSyncState.isSynced && (
+                  <span
+                    className="w-2 h-2 rounded-full bg-emerald-400 shrink-0"
+                    aria-label="서버 시계 동기화됨"
+                  />
+                )}
+              </button>
 
               {/* 전자칠판 화면 밝기 조절 스크롤바 (아이들 눈부심 방지) */}
               {renderBrightnessController('board')}

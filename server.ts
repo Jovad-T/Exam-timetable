@@ -29,6 +29,13 @@ app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
+// Server standard time endpoint (for syncing classroom clocks across PCs)
+app.get('/api/server-time', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  const now = Date.now();
+  res.json({ serverTimeMs: now, iso: new Date(now).toISOString() });
+});
+
 // Initialize Gemini Client
 const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,

@@ -38,6 +38,7 @@ import { ElectronUpdateBanner, ElectronUpdateCard } from './components/ElectronU
 import { Sparkles, Calendar, BookOpen, Monitor, Code, RefreshCw, CheckCircle2, Palette, Hash, Grid, Cloud, Trash2, Sliders, Eye, EyeOff, Layers, Filter, Plus, Home, GraduationCap, Award, Upload, FileSpreadsheet, AlertCircle } from 'lucide-react';
 import { cleanSlug, generateSchoolSlug } from './utils/slugUtils';
 import { getTodayActiveTabId, findTodayScheduleDay, isTodayScheduleDay } from './utils/dateUtils';
+import { startServerTimeSync } from './utils/serverTime';
 import { parseRosterFile } from './utils/rosterParser';
 import {
   saveSchoolScheduleToCloud,
@@ -268,6 +269,10 @@ export default function App() {
     return isFirestoreQuotaExceeded() ? 'offline' : 'synced';
   });
   const [isSettingsExpanded, setIsSettingsExpanded] = useState<boolean>(true);
+
+  React.useEffect(() => {
+    return startServerTimeSync();
+  }, []);
 
   const [alertSettings, setAlertSettings] = useState<ExamAlertSettings>(() => {
     return safeParse<ExamAlertSettings>('exam_alert_settings', {

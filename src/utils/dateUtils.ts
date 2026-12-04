@@ -1,9 +1,10 @@
 import { ScheduleData, DayExamSchedule } from '../types/schedule';
+import { getSyncedNow } from './serverTime';
 
 /**
- * Returns current date and time components, prioritizing Korea Standard Time (Asia/Seoul).
+ * Returns current date and time components, prioritizing server-synchronized Korea Standard Time (Asia/Seoul).
  */
-export function getKoreaDate(baseDate: Date = new Date()): {
+export function getKoreaDate(baseDate: Date = getSyncedNow()): {
   year: number;
   month: number;
   day: number;
@@ -147,7 +148,7 @@ export function isTodayScheduleDay(dayItem: DayExamSchedule): boolean {
   const kst = getKoreaDate();
   if (matchesDayDate(dayItem, kst.month, kst.day)) return true;
 
-  const now = new Date();
+  const now = getSyncedNow();
   if (matchesDayDate(dayItem, now.getMonth() + 1, now.getDate())) return true;
 
   return false;
@@ -162,7 +163,7 @@ export function findTodayScheduleDay(schedules: ScheduleData): DayExamSchedule |
 
   // Candidates: 1. KST date, 2. Local device date
   const kst = getKoreaDate();
-  const now = new Date();
+  const now = getSyncedNow();
   const candidates = [
     { month: kst.month, day: kst.day },
     { month: now.getMonth() + 1, day: now.getDate() },

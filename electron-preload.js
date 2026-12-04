@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('electronUpdater', {
   setFullscreen: (val) => ipcRenderer.invoke('window:set-fullscreen', val),
   moveToNextDisplay: () => ipcRenderer.invoke('window:move-to-next-display'),
   minimizeWindow: () => ipcRenderer.invoke('window:minimize'),
+  getServerTime: () => ipcRenderer.invoke('time:get-server-time'),
   onWindowStateChange: (callback) => {
     const listener = (_event, state) => callback(state);
     ipcRenderer.on('window:state', listener);

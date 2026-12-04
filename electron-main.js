@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, dialog, screen } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const path = require('path');
 const http = require('http');
+const https = require('https');
 const fs = require('fs');
 
 const MIME_TYPES = {
@@ -445,6 +446,111 @@ function registerWindowIpcHandlers() {
   });
 }
 
+function fetchHttpsServerTime(urlStr, sourceLabel, expectJson) {
+  return new Promise((resolve) => {
+    try {
+      const parsedUrl = new URL(urlStr);
+      const startMs = Date.now();
+      const req = https.request(
+        {
+          hostname: parsedUrl.hostname,
+          port: parsedUrl.port || 443,
+          path: parsedUrl.pathname + (parsedUrl.search || ''),
+          method: expectJson ? 'GET' : 'HEAD',
+          timeout: 3500,
+          headers: {
+            'Cache-Control': 'no-cache',
+            'User-Agent': 'Exam-Timetable-Electron/1.0',
+          },
+        },
+        (res) => {
+          const rttMs = Math.max(0, Date.now() - startMs);
+          if (!expectJson) {
+            res.resume();
+            const dateHeader = res.headers && res.headers.date;
+            if (dateHeader) {
+              const serverTimeMs = Date.parse(dateHeader);
+              if (Number.isFinite(serverTimeMs)) {
+                return resolve({
+                  ok: true,
+                  serverTimeMs,
+                  rttMs,
+                  source: sourceLabel,
+                  isSecondResolution: true,
+                });
+              }
+            }
+            return resolve({ ok: false });
+          }
+
+          let body = '';
+          res.on('data', (chunk) => {
+            body += chunk;
+          });
+          res.on('end', () => {
+            try {
+              const json = JSON.parse(body);
+              if (typeof json.serverTimeMs === 'number') {
+                return resolve({
+                  ok: true,
+                  serverTimeMs: json.serverTimeMs,
+                  rttMs,
+                  source: sourceLabel,
+                  isSecondResolution: false,
+                });
+              }
+            } catch {}
+            const dateHeader = res.headers && res.headers.date;
+            if (dateHeader) {
+              const serverTimeMs = Date.parse(dateHeader);
+              if (Number.isFinite(serverTimeMs)) {
+                return resolve({
+                  ok: true,
+                  serverTimeMs,
+                  rttMs,
+                  source: sourceLabel,
+                  isSecondResolution: true,
+                });
+              }
+            }
+            resolve({ ok: false });
+          });
+        }
+      );
+
+      req.on('timeout', () => {
+        req.destroy();
+        resolve({ ok: false });
+      });
+      req.on('error', () => {
+        resolve({ ok: false });
+      });
+      req.end();
+    } catch {
+      resolve({ ok: false });
+    }
+  });
+}
+
+function registerServerTimeIpcHandler() {
+  ipcMain.handle('time:get-server-time', async () => {
+    const sources = [
+      { url: `https://exam-timetable-drab.vercel.app/api/server-time?t=${Date.now()}`, label: 'Vercel 서버 표준시', json: true },
+      { url: 'https://www.google.com/generate_204', label: 'Google 표준시', json: false },
+      { url: 'https://www.naver.com/', label: 'Naver 표준시', json: false },
+      { url: 'https://cloudflare.com/', label: 'Cloudflare 표준시', json: false },
+    ];
+
+    for (const s of sources) {
+      const result = await fetchHttpsServerTime(s.url, s.label, s.json);
+      if (result && result.ok) {
+        return result;
+      }
+    }
+    return { ok: false };
+  });
+}
+
 function startLocalServer(distDir, callback) {
   try {
     const server = http.createServer((req, res) => {
@@ -599,6 +705,7 @@ app.whenReady().then(() => {
   configureAutoUpdater();
   registerUpdaterIpcHandlers();
   registerWindowIpcHandlers();
+  registerServerTimeIpcHandler();
 
   screen.on('display-added', () => broadcastWindowState());
   screen.on('display-removed', () => broadcastWindowState());
