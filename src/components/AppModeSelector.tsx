@@ -262,7 +262,7 @@ export const AppModeSelector: React.FC<AppModeSelectorProps> = ({
                 </div>
 
                 <p className="text-xs sm:text-sm text-slate-300 leading-relaxed break-keep">
-                  1~5일간 치러지는 중간/기말고사에 맞추어 과목별 과목코드, 입실시간, 자습, 이동수업 및 고사실이 표기되는 정기고사 모드입니다.
+                  유동 고사장에 맞추어 당일 치르는 과목을 교시별로 선택하면 과목명, 입실시간, 시험시간 및 타이머가 자동으로 진행되는 정기고사 모드입니다.
                 </p>
               </div>
 

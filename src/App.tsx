@@ -29,7 +29,8 @@ import { EditScheduleModal } from './components/EditScheduleModal';
 import { DaySettingsModal } from './components/DaySettingsModal';
 import { ElectronicBoard, BoardTheme, THEME_CONFIGS } from './components/ElectronicBoard';
 import { AppModeSelector } from './components/AppModeSelector';
-import { InitialClassSetupModal } from './components/InitialClassSetupModal';
+import { InitialClassSetupModal, InitialSetupSavePayload } from './components/InitialClassSetupModal';
+import { getDaySelectionKey } from './utils/subjectSelection';
 import { ScheduleUploadCard } from './components/ScheduleUploadCard';
 import { SchoolSettingsCard } from './components/SchoolSettingsCard';
 import { ShareSchoolModal } from './components/ShareSchoolModal';
@@ -590,6 +591,14 @@ export default function App() {
   }, [appRole]);
 
   const [isInitialClassSetupOpen, setIsInitialClassSetupOpen] = useState<boolean>(false);
+  const [selectedDaySubjects, setSelectedDaySubjects] = useState<Record<string, string[]>>(() => {
+    return safeParse<Record<string, string[]>>(`selected_day_subjects_${schoolSlug}`, {});
+  });
+
+  React.useEffect(() => {
+    if (!schoolSlug) return;
+    setSelectedDaySubjects(safeParse<Record<string, string[]>>(`selected_day_subjects_${schoolSlug}`, {}));
+  }, [schoolSlug]);
   const [maxClasses, setMaxClasses] = useState<number>(() => {
     if (typeof window !== 'undefined') {
       try {
@@ -882,6 +891,64 @@ export default function App() {
     modeFilteredSchedules[0] ||
     (examMode === 'mock' ? mockDaySchedule : regularScheduleData[0]);
 
+  const currentDaySelectionKey = getDaySelectionKey(currentDaySchedule);
+  const currentSelectedSubjectKeys =
+    selectedDaySubjects[currentDaySelectionKey] || selectedDaySubjects[currentDaySchedule?.date || ''];
+
+  const handleSaveInitialSetup = (
+    payload: InitialSetupSavePayload,
+    keepCurrentRole: boolean = false
+  ) => {
+    const sName = payload.schoolName || schoolName;
+    const sSlug = payload.schoolSlug || schoolSlug;
+    setSchoolName(sName);
+    setSchoolSlug(sSlug);
+
+    if (payload.cloudScheduleData && payload.cloudScheduleData.length > 0) {
+      const cleaned = cleanScheduleData(payload.cloudScheduleData);
+      setScheduleData(cleaned);
+      if (typeof window !== 'undefined') {
+        try {
+          localStorage.setItem(`schedule_data_${sSlug}`, JSON.stringify(cleaned));
+        } catch {}
+      }
+    }
+
+    if (payload.selectedDayId) {
+      setActiveTab(payload.selectedDayId);
+    }
+
+    if (payload.selectedDayId && Array.isArray(payload.selectedSubjectKeys)) {
+      const baseMap =
+        sSlug === schoolSlug
+          ? selectedDaySubjects
+          : safeParse<Record<string, string[]>>(`selected_day_subjects_${sSlug}`, {});
+      const nextMap: Record<string, string[]> = {
+        ...baseMap,
+        [payload.selectedDayId]: payload.selectedSubjectKeys,
+      };
+      setSelectedDaySubjects(nextMap);
+      if (typeof window !== 'undefined') {
+        try {
+          localStorage.setItem(`selected_day_subjects_${sSlug}`, JSON.stringify(nextMap));
+        } catch {}
+      }
+    }
+
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem('current_school_slug', sSlug);
+        localStorage.setItem(`school_name_${sSlug}`, sName);
+      } catch {}
+    }
+
+    if (!keepCurrentRole) {
+      changeAppRole('classroom', sSlug);
+      setViewMode('board');
+    }
+    setIsInitialClassSetupOpen(false);
+  };
+
   const handleCopyCode = () => {
     const cleanData = scheduleData.map((day) => ({
       date: day.date, fullTitle: day.fullTitle, notice: day.notice, bottomNotice: day.bottomNotice || DEFAULT_BOTTOM_NOTICE,
@@ -1109,30 +1176,13 @@ export default function App() {
         <InitialClassSetupModal
           isOpen={isInitialClassSetupOpen}
           onClose={() => setIsInitialClassSetupOpen(false)}
-          maxClasses={maxClasses}
           initialSchoolName={schoolName}
           initialSchoolSlug={schoolSlug}
-          onSave={(grade, classNum, sName, sSlug) => {
-            setSchoolName(sName);
-            setSchoolSlug(sSlug);
-            setSelectedGrade(`${grade}학년`);
-            if (typeof window !== 'undefined') {
-              try {
-                localStorage.setItem('current_school_slug', sSlug);
-                localStorage.setItem(`school_name_${sSlug}`, sName);
-                const savedTotals = safeParse<Record<string, string>>(`class_totals_${sSlug}`, classTotals);
-                const presetTotal = savedTotals[`${grade}-${classNum}`] || savedTotals[`default-${grade}`] || savedTotals['default'] || '';
-                const existing = localStorage.getItem(`class_attendance_settings_${sSlug}`);
-                const parsed = existing ? JSON.parse(existing) : {};
-                const nextAtt = { ...parsed, grade, classNum, totalCount: presetTotal || parsed.totalCount || '' };
-                localStorage.setItem(`class_attendance_settings_${sSlug}`, JSON.stringify(nextAtt));
-                localStorage.setItem('class_attendance_settings', JSON.stringify(nextAtt));
-              } catch {}
-            }
-            changeAppRole('classroom', sSlug);
-            setViewMode('board');
-            setIsInitialClassSetupOpen(false);
-          }}
+          examMode={examMode}
+          scheduleData={scheduleData}
+          initialDayId={activeTab}
+          initialSelectedSubjectsByDay={selectedDaySubjects}
+          onSave={(payload) => handleSaveInitialSetup(payload, false)}
         />
         <ElectronUpdateBanner />
       </>
@@ -1144,6 +1194,8 @@ export default function App() {
       <div className="w-screen h-screen overflow-hidden bg-[#071a12] text-white font-sans p-0 m-0 box-border">
         <ElectronicBoard
           daySchedule={currentDaySchedule} allDays={modeFilteredSchedules} onSelectDay={(dayId) => setActiveTab(dayId)} examMode={examMode} onChangeExamMode={handleSelectExamMode} onOpenUploadModal={() => setIsUploadModalOpen(true)} isFullscreen={true} onToggleFullscreen={handleToggleFullscreen} onUpdateBottomNotice={handleUpdateBottomNotice} onUpdateTopNotice={handleUpdateTopNotice} alertSettings={alertSettings} onChangeAlertSettings={handleUpdateAlertSettings} selectedGrade={selectedGrade} onSelectGrade={setSelectedGrade} schoolLogo={schoolLogo} onUpdateSchoolLogo={handleUpdateSchoolLogo} schoolName={schoolName} boardTheme={boardTheme} onUpdateBoardTheme={handleUpdateBoardTheme} maxClasses={maxClasses} classTotals={classTotals} schoolSlug={schoolSlug}
+          selectedSubjectKeys={currentSelectedSubjectKeys}
+          onOpenSubjectSelector={() => setIsInitialClassSetupOpen(true)}
           onSwitchToAdmin={() => { changeAppRole('admin'); setViewMode('developer'); }}
           onSwitchToSelector={() => { changeAppRole('selector'); }}
           onUpdateTargetClass={(periodIdx, subIdx, newTargetClass) => {
@@ -1152,27 +1204,17 @@ export default function App() {
           }}
         />
         {isInitialClassSetupOpen && (
-          <InitialClassSetupModal isOpen={isInitialClassSetupOpen} onClose={() => setIsInitialClassSetupOpen(false)} maxClasses={maxClasses} initialSchoolName={schoolName} initialSchoolSlug={schoolSlug} onSave={(grade, classNum, sName, sSlug) => {
-            if (sName) setSchoolName(sName);
-            if (sSlug) setSchoolSlug(sSlug);
-            setSelectedGrade(`${grade}학년`);
-            if (typeof window !== 'undefined') {
-              try {
-                const targetSlug = sSlug || schoolSlug;
-                if (sSlug) localStorage.setItem('current_school_slug', sSlug);
-                if (sName && sSlug) localStorage.setItem(`school_name_${sSlug}`, sName);
-                const savedTotals = safeParse<Record<string, string>>(`class_totals_${targetSlug}`, classTotals);
-                const presetTotal = savedTotals[`${grade}-${classNum}`] || savedTotals[`default-${grade}`] || savedTotals['default'] || '';
-                const existing = localStorage.getItem(`class_attendance_settings_${targetSlug}`);
-                const parsed = existing ? JSON.parse(existing) : {};
-                const nextAtt = { ...parsed, grade, classNum, totalCount: presetTotal || parsed.totalCount || '' };
-                localStorage.setItem(`class_attendance_settings_${targetSlug}`, JSON.stringify(nextAtt));
-                localStorage.setItem('class_attendance_settings', JSON.stringify(nextAtt));
-              } catch {}
-            }
-            changeAppRole('classroom', sSlug);
-            setIsInitialClassSetupOpen(false);
-          }} />
+          <InitialClassSetupModal
+            isOpen={isInitialClassSetupOpen}
+            onClose={() => setIsInitialClassSetupOpen(false)}
+            initialSchoolName={schoolName}
+            initialSchoolSlug={schoolSlug}
+            examMode={examMode}
+            scheduleData={scheduleData}
+            initialDayId={currentDaySelectionKey}
+            initialSelectedSubjectsByDay={selectedDaySubjects}
+            onSave={(payload) => handleSaveInitialSetup(payload, false)}
+          />
         )}
         <ImageUploaderModal isOpen={isUploadModalOpen} onClose={() => setIsUploadModalOpen(false)} onExtractSuccess={handleExtractSuccess} />
         <ElectronUpdateBanner />
@@ -1272,12 +1314,27 @@ export default function App() {
           <div className="relative flex-1 flex flex-col">
             <ElectronicBoard
               daySchedule={currentDaySchedule} allDays={modeFilteredSchedules} onSelectDay={(dayId) => setActiveTab(dayId)} examMode={examMode} onChangeExamMode={handleSelectExamMode} onOpenUploadModal={() => setIsUploadModalOpen(true)} isFullscreen={isFullscreen} onToggleFullscreen={handleToggleFullscreen} onUpdateBottomNotice={handleUpdateBottomNotice} onUpdateTopNotice={handleUpdateTopNotice} alertSettings={alertSettings} onChangeAlertSettings={handleUpdateAlertSettings} selectedGrade={selectedGrade} onSelectGrade={setSelectedGrade} schoolLogo={schoolLogo} onUpdateSchoolLogo={handleUpdateSchoolLogo} schoolName={schoolName} boardTheme={boardTheme} onUpdateBoardTheme={handleUpdateBoardTheme} maxClasses={maxClasses} classTotals={classTotals} schoolSlug={schoolSlug}
+              selectedSubjectKeys={currentSelectedSubjectKeys}
+              onOpenSubjectSelector={() => setIsInitialClassSetupOpen(true)}
               onSwitchToAdmin={() => { setViewMode('developer'); setIsFullscreen(false); }}
               onUpdateTargetClass={(periodIdx, subIdx, newTargetClass) => {
                 const dayIdx = scheduleData.findIndex((d) => d.id === currentDaySchedule.id || d.date === currentDaySchedule.date);
                 if (dayIdx !== -1) handleQuickEditTargetClass(dayIdx, periodIdx, subIdx, newTargetClass);
               }}
             />
+            {isInitialClassSetupOpen && (
+              <InitialClassSetupModal
+                isOpen={isInitialClassSetupOpen}
+                onClose={() => setIsInitialClassSetupOpen(false)}
+                initialSchoolName={schoolName}
+                initialSchoolSlug={schoolSlug}
+                examMode={examMode}
+                scheduleData={scheduleData}
+                initialDayId={currentDaySelectionKey}
+                initialSelectedSubjectsByDay={selectedDaySubjects}
+                onSave={(payload) => handleSaveInitialSetup(payload, true)}
+              />
+            )}
           </div>
         ) : (
           <>

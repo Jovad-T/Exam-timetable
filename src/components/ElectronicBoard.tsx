@@ -46,6 +46,11 @@ import { DEFAULT_ANNOUNCEMENT_TEMPLATES } from './AlertSettingsCard';
 import { getKoreaDate, isTodayScheduleDay } from '../utils/dateUtils';
 import { cleanNoticeText, isSuneungOrMockSchedule, isMockSchedule, isSuneungSchedule, isRegularSchedule } from '../data/scheduleData';
 import { ElectronWindowState } from './ElectronUpdateBanner';
+import {
+  getSubjectSelectionKey,
+  sanitizeSelectedSubjectKeys,
+  formatSubjectDisplayName,
+} from '../utils/subjectSelection';
 
 export const DAILY_ENCOURAGEMENT_QUOTES = [
   "오늘 흘린 땀방울은 내일의 찬란한 꿈을 이루는 가장 확실한 증거입니다. 힘내세요!",
@@ -187,6 +192,8 @@ interface ElectronicBoardProps {
   schoolName?: string;
   examMode?: 'regular' | 'mock';
   onChangeExamMode?: (mode: 'regular' | 'mock') => void;
+  selectedSubjectKeys?: string[];
+  onOpenSubjectSelector?: () => void;
 }
 
 // Interface for current active exam progress
@@ -235,6 +242,8 @@ export const ElectronicBoard: React.FC<ElectronicBoardProps> = ({
   schoolName = '사직여자고등학교',
   examMode,
   onChangeExamMode,
+  selectedSubjectKeys,
+  onOpenSubjectSelector,
 }) => {
   const [internalIsFullscreen, setInternalIsFullscreen] = useState(false);
   const isFullscreen = externalIsFullscreen !== undefined ? externalIsFullscreen : internalIsFullscreen;
@@ -879,7 +888,36 @@ export const ElectronicBoard: React.FC<ElectronicBoardProps> = ({
     return sameGradeSubjects.filter((s) => !matching.includes(s));
   };
 
-  // Parse all periods and exams from current daySchedule (synchronized with class timetable - supports individual subject intervals)
+  const effectiveSelectedSubjectKeys = React.useMemo(() => {
+    if (isSuneungOrMockSchedule(daySchedule)) return [];
+    return sanitizeSelectedSubjectKeys(daySchedule, selectedSubjectKeys);
+  }, [daySchedule, selectedSubjectKeys]);
+
+  const selectedSubjectKeySet = React.useMemo(
+    () => new Set(effectiveSelectedSubjectKeys),
+    [effectiveSelectedSubjectKeys]
+  );
+
+  const hasCustomSubjectSelection = effectiveSelectedSubjectKeys.length > 0;
+
+  // Resolve subjects for a period based on user's daily subject selection (flexible exam room)
+  const getEffectiveSubjectsForPeriod = (
+    period: DayExamSchedule['schedule'][number],
+    pIdx: number,
+    applyFilter: boolean = filterMyClassOnly
+  ): SubjectItem[] => {
+    if (!period || !Array.isArray(period.subjects)) return [];
+    if (isSuneungOrMockSchedule(daySchedule)) return period.subjects;
+    if (!applyFilter) return period.subjects;
+    if (hasCustomSubjectSelection) {
+      return period.subjects.filter((s, sIdx) =>
+        selectedSubjectKeySet.has(getSubjectSelectionKey(period, pIdx, s, sIdx))
+      );
+    }
+    return period.subjects;
+  };
+
+  // Parse all periods and exams from current daySchedule (synchronized with selected daily subjects)
   const parsePeriods = () => {
     if (!daySchedule.schedule || daySchedule.schedule.length === 0) return [];
     const items: Array<{
@@ -896,9 +934,7 @@ export const ElectronicBoard: React.FC<ElectronicBoardProps> = ({
     }> = [];
 
     daySchedule.schedule.forEach((p, pIdx) => {
-      const effectiveSubjects = filterMyClassOnly
-        ? getPeriodSubjectsForClass(p.subjects, attendance.grade, attendance.classNum)
-        : p.subjects;
+      const effectiveSubjects = getEffectiveSubjectsForPeriod(p, pIdx, filterMyClassOnly);
 
       const toSec = (timeStr: string) => {
         const [h, m] = timeStr.split(':').map(Number);
@@ -931,18 +967,31 @@ export const ElectronicBoard: React.FC<ElectronicBoardProps> = ({
           const entrySec = isNoPrepSubject || !sEntry ? startSec : toSec(sEntry);
           const nameWithCode = s.subjectCode && !s.name.includes('(') ? `${s.name}(${s.subjectCode})` : s.name;
 
-          items.push({
-            pIdx,
-            periodName: p.period,
-            subjectNames: nameWithCode,
-            startTime: sStart,
-            endTime: sEnd,
-            entryTime: sEntry,
-            startSec,
-            endSec,
-            entrySec,
-            durationMin: Math.max(1, Math.round((endSec - startSec) / 60)),
-          });
+          const existingSameSlot = items.find(
+            (it) => it.pIdx === pIdx && it.startSec === startSec && it.endSec === endSec
+          );
+          if (existingSameSlot) {
+            if (!existingSameSlot.subjectNames.includes(nameWithCode)) {
+              existingSameSlot.subjectNames = `${existingSameSlot.subjectNames} · ${nameWithCode}`;
+            }
+            if (entrySec < existingSameSlot.entrySec) {
+              existingSameSlot.entrySec = entrySec;
+              existingSameSlot.entryTime = sEntry;
+            }
+          } else {
+            items.push({
+              pIdx,
+              periodName: p.period,
+              subjectNames: nameWithCode,
+              startTime: sStart,
+              endTime: sEnd,
+              entryTime: sEntry,
+              startSec,
+              endSec,
+              entrySec,
+              durationMin: Math.max(1, Math.round((endSec - startSec) / 60)),
+            });
+          }
         }
       });
     });
@@ -1319,6 +1368,7 @@ export const ElectronicBoard: React.FC<ElectronicBoardProps> = ({
     attendance.grade,
     attendance.classNum,
     filterMyClassOnly,
+    effectiveSelectedSubjectKeys,
     alertSettings?.soundType,
     alertSettings?.volume,
   ]);
@@ -1328,8 +1378,17 @@ export const ElectronicBoard: React.FC<ElectronicBoardProps> = ({
     const targetIdx = currentExam.activePeriodIndex !== null ? currentExam.activePeriodIndex : currentExam.nextPeriodIndex;
     if (targetIdx !== null) {
       setFocusedPeriodIdx(targetIdx);
+      return;
     }
-  }, [currentExam.activePeriodIndex, currentExam.nextPeriodIndex]);
+    if (hasCustomSubjectSelection && filterMyClassOnly && Array.isArray(daySchedule.schedule)) {
+      const firstSelectedIdx = daySchedule.schedule.findIndex(
+        (p, idx) => getEffectiveSubjectsForPeriod(p, idx, true).length > 0
+      );
+      if (firstSelectedIdx !== -1) {
+        setFocusedPeriodIdx(firstSelectedIdx);
+      }
+    }
+  }, [currentExam.activePeriodIndex, currentExam.nextPeriodIndex, effectiveSelectedSubjectKeys, filterMyClassOnly, daySchedule]);
 
   // Determine effective screen:
   // 시험 시간(statusType === 'ongoing', 즉 실제 시험 시작 시각 ~ 종료 시각)에만 집중 시험 화면(exam_view)으로 전환하고,
@@ -1451,7 +1510,7 @@ export const ElectronicBoard: React.FC<ElectronicBoardProps> = ({
     });
     observer.observe(el);
     return () => observer.disconnect();
-  }, [effectiveScreen, daySchedule, selectedMockPeriodId, filterMyClassOnly, attendance.grade, attendance.classNum]);
+  }, [effectiveScreen, daySchedule, selectedMockPeriodId, filterMyClassOnly, effectiveSelectedSubjectKeys, attendance.grade, attendance.classNum]);
 
   // Center Floating Notification Modal Helper
   const renderCenterNotificationModal = () =>
@@ -1986,11 +2045,17 @@ export const ElectronicBoard: React.FC<ElectronicBoardProps> = ({
                   <span className="w-2.5 h-2.5 rounded-full bg-yellow-400 animate-pulse shrink-0" />
                   <h4 className="text-white font-black text-base sm:text-lg flex items-center gap-1.5">
                     <span className="text-yellow-300 font-black drop-shadow-xs">
-                      {attendance.grade}학년 {attendance.classNum}반
+                      {isMockSchedule(daySchedule)
+                        ? '모의고사 타종 시간표'
+                        : hasCustomSubjectSelection && filterMyClassOnly
+                        ? '당일 선택 시험 시간표'
+                        : '전체 시험 시간표'}
                     </span>
-                    <span className="text-emerald-300 font-black text-xs sm:text-sm">
-                      {filterMyClassOnly ? '맞춤 시험 시간표' : '전체 시험 시간표'}
-                    </span>
+                    {!isMockSchedule(daySchedule) && hasCustomSubjectSelection && filterMyClassOnly && (
+                      <span className="text-emerald-300 font-black text-xs sm:text-sm bg-emerald-950/80 border border-emerald-500/40 px-2 py-0.5 rounded-lg">
+                        {effectiveSelectedSubjectKeys.length}과목
+                      </span>
+                    )}
                   </h4>
                 </div>
 
@@ -2055,27 +2120,42 @@ export const ElectronicBoard: React.FC<ElectronicBoardProps> = ({
                         </button>
                       </div>
 
-                      <button
-                        onClick={() => setFilterMyClassOnly(!filterMyClassOnly)}
-                        className={`flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-black transition cursor-pointer shadow-xs border ${
-                          filterMyClassOnly
-                            ? 'bg-yellow-400 hover:bg-yellow-300 text-slate-950 border-yellow-300 font-black'
-                            : 'bg-emerald-900/90 hover:bg-emerald-800 text-emerald-100 border-emerald-600'
-                        }`}
-                        title="우리 반 맞춤 과목만 보기 또는 전체 과목 보기 전환"
-                      >
-                        {filterMyClassOnly ? (
-                          <>
-                            <Check className="w-3.5 h-3.5 text-slate-950 shrink-0" />
-                            <span>우리 반 맞춤 보기 ({attendance.grade}-{attendance.classNum})</span>
-                          </>
-                        ) : (
-                          <>
-                            <Layers className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-                            <span>전체 과목 보기</span>
-                          </>
-                        )}
-                      </button>
+                      {!isSuneungOrMockSchedule(daySchedule) && hasCustomSubjectSelection && (
+                        <button
+                          type="button"
+                          onClick={() => setFilterMyClassOnly(!filterMyClassOnly)}
+                          className={`flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-black transition cursor-pointer shadow-xs border ${
+                            filterMyClassOnly
+                              ? 'bg-yellow-400 hover:bg-yellow-300 text-slate-950 border-yellow-300 font-black'
+                              : 'bg-emerald-900/90 hover:bg-emerald-800 text-emerald-100 border-emerald-600'
+                          }`}
+                          title="선택한 당일 과목만 보기 또는 전체 과목 보기 전환"
+                        >
+                          {filterMyClassOnly ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 text-slate-950 shrink-0" />
+                              <span>선택 과목 보기 ({effectiveSelectedSubjectKeys.length})</span>
+                            </>
+                          ) : (
+                            <>
+                              <Layers className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                              <span>전체 과목 보기</span>
+                            </>
+                          )}
+                        </button>
+                      )}
+
+                      {!isSuneungOrMockSchedule(daySchedule) && onOpenSubjectSelector && (
+                        <button
+                          type="button"
+                          onClick={onOpenSubjectSelector}
+                          className="flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-black transition cursor-pointer shadow-xs border bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-300/80 whitespace-nowrap"
+                          title="당일 고사실에서 치르는 과목 다시 선택하기"
+                        >
+                          <BookOpen className="w-3.5 h-3.5 text-yellow-200 shrink-0" />
+                          <span>과목 변경</span>
+                        </button>
+                      )}
 
                       {/* 첫 화면(모드 선택), 창 모드(드래그), 모니터 이동 버튼 */}
                       {renderBoardHeaderQuickActions()}
@@ -2278,18 +2358,24 @@ export const ElectronicBoard: React.FC<ElectronicBoardProps> = ({
                   );
                 }
 
-                const displayedSubjects = filterMyClassOnly
-                  ? getPeriodSubjectsForClass(period.subjects, attendance.grade, attendance.classNum)
-                  : period.subjects;
-
-                const electiveNotes = filterMyClassOnly
-                  ? getElectiveNotesForPeriod(period.subjects, attendance.grade, attendance.classNum)
-                  : [];
+                const displayedSubjects = getEffectiveSubjectsForPeriod(period, pIdx, filterMyClassOnly);
 
                 const isBreak = period.period.includes('휴식') || period.period.includes('쉬는');
                 const isLunch = period.period.includes('점심') || period.period.includes('중식');
                 const isMorningAssembly = period.period.includes('입실') || period.period.includes('조례');
                 const isCleanup = period.period.includes('채점') || period.period.includes('청소');
+
+                if (
+                  !isBreak &&
+                  !isLunch &&
+                  !isMorningAssembly &&
+                  !isCleanup &&
+                  hasCustomSubjectSelection &&
+                  filterMyClassOnly &&
+                  displayedSubjects.length === 0
+                ) {
+                  return null;
+                }
 
                 if (isMorningAssembly || isCleanup) {
                   const sub0 = period.subjects[0];
@@ -2529,10 +2615,9 @@ export const ElectronicBoard: React.FC<ElectronicBoardProps> = ({
                       isCurrentActivePeriod ? 'border-yellow-400 ring-2 ring-yellow-400/90 bg-amber-50/95' : 'border-slate-300 bg-white'
                     }`}>
                       {displayedSubjects.map((sub, sIdx) => {
-                        const matchInfo = matchSubjectForClass(sub, attendance.grade, attendance.classNum);
-                        const isThisClassSubject = matchInfo.isMatch;
                         const isSelfStudy = sub.name.includes('자습');
                         const isCollectionStep = sub.name.includes('회수') || sub.name.includes('교체');
+                        const showDetailColumn = Boolean(sub.proceedGuide || sub.supervisorInfo);
 
                         return (
                           <div
@@ -2540,21 +2625,17 @@ export const ElectronicBoard: React.FC<ElectronicBoardProps> = ({
                             className={`grid grid-cols-12 items-center p-2.5 sm:p-3.5 text-slate-950 font-black text-base sm:text-lg transition-colors ${
                               isCollectionStep
                                 ? 'bg-amber-50/90'
-                                : !filterMyClassOnly && isThisClassSubject
-                                ? 'bg-emerald-50/90 ring-2 ring-emerald-500'
                                 : isSelfStudy
                                 ? 'bg-slate-50'
                                 : 'bg-white'
                             } ${isCurrentActivePeriod ? 'bg-amber-50/70' : ''}`}
                           >
                             {/* Subject Name - 입실처럼 정돈된 칸(박스)에 가운데 정렬 배치 */}
-                            <div className="col-span-4 sm:col-span-3 pr-1.5 sm:pr-2">
+                            <div className={`${showDetailColumn ? 'col-span-4 sm:col-span-3' : 'col-span-5'} pr-1.5 sm:pr-2`}>
                               <div
                                 className={`py-1.5 px-3 rounded-xl border-2 shadow-xs flex items-center justify-center text-center gap-1.5 min-h-[52px] transition-all relative ${
                                   isCollectionStep
                                     ? 'bg-amber-100 border-amber-400 text-amber-950'
-                                    : !filterMyClassOnly && isThisClassSubject
-                                    ? 'bg-emerald-50 border-emerald-400 text-emerald-950 ring-2 ring-emerald-400/40'
                                     : isSelfStudy
                                     ? 'bg-slate-100 border-slate-300 text-slate-700'
                                     : 'bg-slate-50 border-slate-300 text-slate-950'
@@ -2563,20 +2644,13 @@ export const ElectronicBoard: React.FC<ElectronicBoardProps> = ({
                                 <span className={`font-black text-slate-950 tracking-tight break-keep leading-tight text-center ${
                                   isCollectionStep ? 'text-xs sm:text-sm text-amber-950' : 'text-base sm:text-lg md:text-xl'
                                 }`}>
-                                  {sub.subjectCode && !sub.name.includes('(')
-                                    ? `${sub.name}(${sub.subjectCode})`
-                                    : sub.name}
+                                  {formatSubjectDisplayName(sub)}
                                 </span>
-                                {!filterMyClassOnly && isThisClassSubject && !isSuneungOrMockSchedule(daySchedule) && (
-                                  <span className="bg-emerald-600 text-white text-[10px] sm:text-[11px] px-1.5 py-0.5 rounded-md font-black shrink-0 shadow-2xs absolute right-2">
-                                    우리 반
-                                  </span>
-                                )}
                               </div>
                             </div>
 
                             {/* Entry Time / 준비령 (입실) */}
-                            <div className="col-span-2 text-center text-indigo-950 font-black text-sm sm:text-base md:text-xl bg-indigo-50 border-2 border-indigo-300 py-1.5 px-2 rounded-xl shadow-xs flex flex-col items-center justify-center leading-tight min-h-[52px]">
+                            <div className={`${showDetailColumn ? 'col-span-2' : 'col-span-3'} text-center text-indigo-950 font-black text-sm sm:text-base md:text-xl bg-indigo-50 border-2 border-indigo-300 py-1.5 px-2 rounded-xl shadow-xs flex flex-col items-center justify-center leading-tight min-h-[52px]`}>
                               {/금속탐지기|조례|종례|복장검사|점심|휴식|등교/.test(sub.name || '') ? (
                                 <span className="text-slate-400 font-mono">-</span>
                               ) : sub.prepTimeRange ? (
@@ -2601,7 +2675,7 @@ export const ElectronicBoard: React.FC<ElectronicBoardProps> = ({
                             </div>
 
                             {/* Exam Time & Duration (본령) */}
-                            <div className="col-span-3 sm:col-span-3 text-center text-slate-950 font-black text-sm sm:text-base md:text-lg font-mono px-1 whitespace-nowrap flex flex-col items-center justify-center min-h-[52px]">
+                            <div className={`${showDetailColumn ? 'col-span-3 sm:col-span-3' : 'col-span-4'} text-center text-slate-950 font-black text-sm sm:text-base md:text-xl font-mono px-1 whitespace-nowrap flex flex-col items-center justify-center min-h-[52px]`}>
                               {isSuneungOrMockSchedule(daySchedule) && !isCollectionStep && (
                                 <span className="text-[10px] sm:text-xs text-rose-600 font-sans font-black">
                                   본령 (문제풀이·답안작성)
@@ -2619,31 +2693,9 @@ export const ElectronicBoard: React.FC<ElectronicBoardProps> = ({
                               </div>
                             </div>
 
-                            {/* Target Class / Room / 진행요령 & 감독교사 */}
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const realIdx = period.subjects.findIndex(
-                                  (orig) => orig.id === sub.id || (orig.name === sub.name && orig.time === sub.time)
-                                );
-                                const targetSubIdx = realIdx !== -1 ? realIdx : sIdx;
-                                setTempTargetClassValue(sub.targetClass || '행정학급');
-                                setTargetClassModal({
-                                  isOpen: true,
-                                  periodIdx: pIdx,
-                                  subjectIdx: targetSubIdx,
-                                  subName: sub.name,
-                                  initialValue: sub.targetClass || '행정학급',
-                                });
-                              }}
-                              className={`col-span-3 sm:col-span-4 text-center font-black py-1.5 px-2.5 rounded-xl border-2 text-xs sm:text-sm cursor-pointer transition flex flex-col items-center justify-center gap-0.5 shadow-2xs min-h-[52px] ${
-                                isThisClassSubject
-                                  ? 'text-emerald-950 bg-emerald-50/90 border-emerald-400 hover:bg-emerald-100'
-                                  : 'text-indigo-950 bg-indigo-50 border-indigo-300 hover:bg-indigo-100'
-                              }`}
-                              title="클릭하여 진행요령/감독교사/대상 반 수정"
-                            >
-                              {sub.proceedGuide || sub.supervisorInfo ? (
+                            {/* 진행요령 & 감독교사 (특수 일정에만 표시, 정기고사 대상 학년·반 칸은 숨김) */}
+                            {showDetailColumn && (
+                              <div className="col-span-3 sm:col-span-4 text-center font-black py-1.5 px-2.5 rounded-xl border-2 text-xs sm:text-sm flex flex-col items-center justify-center gap-0.5 shadow-2xs min-h-[52px] text-indigo-950 bg-indigo-50 border-indigo-300">
                                 <div className="w-full text-left space-y-0.5 leading-snug">
                                   {sub.proceedGuide && (
                                     <div className="text-[11px] sm:text-xs font-extrabold text-slate-800 break-keep">
@@ -2656,32 +2708,12 @@ export const ElectronicBoard: React.FC<ElectronicBoardProps> = ({
                                     </div>
                                   )}
                                 </div>
-                              ) : (
-                                <div className="flex items-center justify-center gap-1">
-                                  <span>{sub.targetClass}</span>
-                                  <Edit3 className="w-3 h-3 opacity-40 hover:opacity-100 shrink-0" />
-                                </div>
-                              )}
-                            </button>
+                              </div>
+                            )}
                           </div>
                         );
                       })}
                     </div>
-
-                    {/* Elective / moving classroom notes for other rooms in this period */}
-                    {filterMyClassOnly && electiveNotes.length > 0 && (
-                      <div className="px-2 pt-0.5 text-xs text-slate-200 font-bold flex items-center gap-1.5 flex-wrap">
-                        <span className="text-yellow-300 font-black text-[11px] shrink-0">※ 기타/이동수업:</span>
-                        {electiveNotes.map((el, elIdx) => (
-                          <span
-                            key={elIdx}
-                            className="bg-slate-900/90 px-2 py-0.5 rounded-md border border-slate-700 text-[11px] text-slate-200 font-bold"
-                          >
-                            {el.name} <strong className="text-yellow-300 font-black">({el.targetClass})</strong>
-                          </span>
-                        ))}
-                      </div>
-                    )}
                   </div>
                 );
               })}
@@ -2789,18 +2821,22 @@ export const ElectronicBoard: React.FC<ElectronicBoardProps> = ({
   // Render 2nd Screen: 시험 집중 대형 화면
   // 사용자 요청: "그리고 쉬는 시간에는 첫번째 화면 2번째 시간에는 응시현황과 그 과목명 / 입실 시간 / 시험시간 / 장소만 크게 보이면 어떨까?"
   const renderFocusedExamScreen = () => {
-    const targetPeriod =
-      daySchedule.schedule[focusedPeriodIdx] || daySchedule.schedule[0] || {
-        period: '1교시',
-        subjects: [],
+    const visibleFocusedPeriods = (daySchedule.schedule || [])
+      .map((p, idx) => ({ period: p, idx, subjects: getEffectiveSubjectsForPeriod(p, idx, filterMyClassOnly) }))
+      .filter(({ subjects }) => !(hasCustomSubjectSelection && filterMyClassOnly) || subjects.length > 0);
+
+    const resolvedEntry =
+      visibleFocusedPeriods.find((item) => item.idx === focusedPeriodIdx) ||
+      visibleFocusedPeriods[0] || {
+        period: daySchedule.schedule[0] || { period: '1교시', subjects: [] },
+        idx: 0,
+        subjects: daySchedule.schedule[0]?.subjects || [],
       };
+
+    const resolvedFocusedPeriodIdx = resolvedEntry.idx;
+    const targetPeriod = resolvedEntry.period;
     const rawSubjects = targetPeriod.subjects || [];
-    const targetSubjects = filterSameGradeSubjects(rawSubjects, attendance.grade);
-    const classMatchedSubjects = getPeriodSubjectsForClass(
-      rawSubjects,
-      attendance.grade,
-      attendance.classNum
-    );
+    const selectedSubjectsForPeriod = resolvedEntry.subjects;
     const korea = getKoreaDate();
     const nowSec = korea.hours * 3600 + korea.minutes * 60 + korea.seconds;
 
@@ -2815,7 +2851,7 @@ export const ElectronicBoard: React.FC<ElectronicBoardProps> = ({
       };
     };
 
-    const pool = classMatchedSubjects.length > 0 ? classMatchedSubjects : targetSubjects;
+    const pool = selectedSubjectsForPeriod.length > 0 ? selectedSubjectsForPeriod : rawSubjects;
     let selectedSubject = pool[0] || {
       id: 'sub-def',
       name: '시험 과목',
@@ -2823,7 +2859,7 @@ export const ElectronicBoard: React.FC<ElectronicBoardProps> = ({
       time: '09:20~10:20',
       duration: 60,
       entryTime: '09:10',
-      targetClass: `${attendance.grade}학년 ${attendance.classNum}반 교실`,
+      targetClass: '',
     };
 
     if (pool.length > 1) {
@@ -2847,6 +2883,15 @@ export const ElectronicBoard: React.FC<ElectronicBoardProps> = ({
     }
     const primarySubject = selectedSubject;
 
+    // If multiple subjects are selected in the same period with the same exam time, combine their names for display
+    const simultaneousSubjects = pool.filter(
+      (sub) => sub.time.replace(/\s+/g, '') === primarySubject.time.replace(/\s+/g, '')
+    );
+    const focusedHeadline =
+      simultaneousSubjects.length > 1
+        ? simultaneousSubjects.map((s) => formatSubjectDisplayName(s)).join(' · ')
+        : formatSubjectDisplayName(primarySubject);
+
     const subTimes = parseSecs(primarySubject.time);
     const isSubjectUpcoming = nowSec < subTimes.start;
     const isSubjectEnded = nowSec > subTimes.end;
@@ -2858,10 +2903,8 @@ export const ElectronicBoard: React.FC<ElectronicBoardProps> = ({
     const subjectElapsedSec = Math.max(0, nowSec - subTimes.start);
     const subjectPercent = Math.min(100, Math.max(0, (subjectElapsedSec / subjectTotalSec) * 100));
 
-    const otherElectives = targetSubjects.filter((s) => !classMatchedSubjects.includes(s));
-
     const isCurrentActivePeriod =
-      currentExam.activePeriodIndex === focusedPeriodIdx && currentExam.statusType === 'ongoing';
+      currentExam.activePeriodIndex === resolvedFocusedPeriodIdx && currentExam.statusType === 'ongoing';
 
     return (
       <div
@@ -3029,8 +3072,8 @@ export const ElectronicBoard: React.FC<ElectronicBoardProps> = ({
             <div className="flex items-center gap-2 flex-wrap">
               <div className="flex items-center gap-1.5 bg-slate-950/80 px-2.5 py-1 rounded-xl border border-slate-700">
                 <span className="text-[11px] font-black text-slate-400 mr-1">표시 교시:</span>
-                {daySchedule.schedule.map((p, idx) => {
-                  const isSelected = focusedPeriodIdx === idx;
+                {visibleFocusedPeriods.map(({ period: p, idx }) => {
+                  const isSelected = resolvedFocusedPeriodIdx === idx;
                   const isLiveNow = currentExam.activePeriodIndex === idx && currentExam.statusType === 'ongoing';
                   return (
                     <button
@@ -3050,6 +3093,20 @@ export const ElectronicBoard: React.FC<ElectronicBoardProps> = ({
                     </button>
                   );
                 })}
+                {!isSuneungOrMockSchedule(daySchedule) && onOpenSubjectSelector && (
+                  <>
+                    <div className="h-4 w-px bg-slate-700 mx-1" />
+                    <button
+                      type="button"
+                      onClick={onOpenSubjectSelector}
+                      className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-black transition cursor-pointer bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-400/70"
+                      title="당일 고사실에서 치르는 과목 다시 선택하기"
+                    >
+                      <BookOpen className="w-3 h-3 text-yellow-200" />
+                      <span>과목 변경</span>
+                    </button>
+                  </>
+                )}
                 <div className="h-4 w-px bg-slate-700 mx-1" />
                 <button
                   type="button"
@@ -3306,7 +3363,7 @@ export const ElectronicBoard: React.FC<ElectronicBoardProps> = ({
                       {targetPeriod.period}
                     </span>
                     <span className="text-yellow-300 font-black text-base sm:text-lg">
-                      {attendance.grade}학년 {attendance.classNum}반 시험 고사 진행
+                      {hasCustomSubjectSelection ? '당일 선택 과목 시험 진행' : '시험 고사 진행'}
                     </span>
                   </div>
 
@@ -3327,9 +3384,7 @@ export const ElectronicBoard: React.FC<ElectronicBoardProps> = ({
                     {/* 1. 과목명 (Extra Large High-Visibility Headline) */}
                     <div className="bg-gradient-to-b from-slate-900 via-[#0c121d] to-slate-950 rounded-3xl p-4 sm:p-5 border-4 border-yellow-400 shadow-[0_10px_35px_rgba(0,0,0,0.95)] text-center relative overflow-hidden group">
                       <h3 className="text-[clamp(1.5rem,3.6vw,3.5rem)] font-black text-yellow-300 tracking-tight drop-shadow-[0_4px_12px_rgba(0,0,0,0.95)] leading-tight truncate">
-                        {primarySubject.subjectCode && !primarySubject.name.includes('(')
-                          ? `${primarySubject.name}(${primarySubject.subjectCode})`
-                          : primarySubject.name}
+                        {focusedHeadline}
                       </h3>
                     </div>
 
@@ -3429,9 +3484,7 @@ export const ElectronicBoard: React.FC<ElectronicBoardProps> = ({
                   <div className="bg-slate-900/90 border-2 border-slate-700/80 rounded-2xl px-4 h-[48px] sm:h-[52px] text-center text-slate-200 font-bold text-sm sm:text-base shadow-inner flex items-center justify-center gap-2 overflow-hidden">
                     <Check className="w-5 h-5 text-emerald-400 shrink-0" />
                     <span className="truncate">
-                      {otherElectives.length > 0
-                        ? `이동수업 안내: ${otherElectives.map((el) => `${el.name}(${el.targetClass})`).join(', ')}`
-                        : `시험 종료 ${alertMinutes}분 전에 OMR 답안지 마킹 점검 안내 방송이 자동으로 송출됩니다.`}
+                      {`시험 종료 ${alertMinutes}분 전에 OMR 답안지 마킹 점검 안내 방송이 자동으로 송출됩니다.`}
                     </span>
                   </div>
                 )}
