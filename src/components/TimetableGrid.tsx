@@ -203,10 +203,10 @@ export const TimetableGrid: React.FC<TimetableGridProps> = ({
           )}
         </div>
 
-        {/* Sub-toolbar: Quick Date Selector & Regular Exam Actions (Single Row) */}
-        <div className="p-4 bg-slate-50/90 border-t border-slate-200/80 flex flex-wrap xl:flex-nowrap items-center justify-between gap-2.5">
-          {/* 좌측: 정기고사 일자별 탭 + 날짜 추가 버튼 일렬 배치 */}
-          <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto pb-0.5">
+        {/* Sub-toolbar: Quick Date Selector & Regular Exam Actions */}
+        <div className="p-4 bg-slate-50/90 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2.5">
+          {/* 좌측: 정기고사 일자별 탭 + 날짜 추가 버튼 (스크롤 없이 자동 줄바꿈) */}
+          <div className="flex items-center gap-1.5 flex-wrap">
             <span className="text-xs font-black text-slate-600 mr-1 flex items-center gap-1 shrink-0 whitespace-nowrap">
               <Calendar className="w-3.5 h-3.5 text-indigo-600" />
               <span>빠른 일정 선택:</span>
