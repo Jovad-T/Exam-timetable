@@ -1,6 +1,7 @@
 appId: com.exam.timetable
 productName: Exam-Timetable
 copyright: Copyright © 2026 Exam-Timetable
+npmRebuild: false
 
 directories:
   output: release
